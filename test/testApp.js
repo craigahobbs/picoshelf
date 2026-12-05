@@ -910,7 +910,11 @@ test('main, saved state migration', () => {
         'books': {
             'gutenberg:1': {'source': 'gutenberg', 'id': '1', 'char': 10},
             'gutenberg:2': {'source': 'gutenberg', 'id': '2', 'char': 0},
-            'gutenberg:3': {'source': 'gutenberg', 'id': '3', 'char': 5, 'voice': 'helen', 'rate': 1}
+            'gutenberg:3': {'source': 'gutenberg', 'id': '3', 'char': 5, 'voice': 'helen', 'rate': 1},
+            'wikipedia:Cat': {
+                'source': 'wikipedia', 'id': 'Cat', 'char': 0,
+                'cover': 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Siam.jpg/200px-Siam.jpg'
+            }
         }
     }});
     assert.equal(app.saved.settings, undefined);
@@ -920,7 +924,11 @@ test('main, saved state migration', () => {
     assert.deepEqual(app.saved.books, {
         'gutenberg:1': {'source': 'gutenberg', 'id': '1', 'char': 10, 'voice': 'neural-male', 'rate': 1.5},
         'gutenberg:2': {'source': 'gutenberg', 'id': '2', 'char': 0},
-        'gutenberg:3': {'source': 'gutenberg', 'id': '3', 'char': 5, 'voice': 'helen', 'rate': 1}
+        'gutenberg:3': {'source': 'gutenberg', 'id': '3', 'char': 5, 'voice': 'helen', 'rate': 1},
+        'wikipedia:Cat': {
+            'source': 'wikipedia', 'id': 'Cat', 'char': 0,
+            'cover': 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Siam.jpg/250px-Siam.jpg'
+        }
     });
     app.close();
 

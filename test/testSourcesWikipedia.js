@@ -1,4 +1,6 @@
-import {articleBook, articleVoice, prepareArticle, searchArticles, source, todaysArticles} from '../lib/sources/wikipedia.js';
+import {
+    articleBook, articleVoice, prepareArticle, searchArticles, source, thumbnailUrl, todaysArticles
+} from '../lib/sources/wikipedia.js';
 import test, {mock} from 'node:test';
 import {strict as assert} from 'node:assert';
 import process from 'node:process';
@@ -64,6 +66,41 @@ test('articleBook', () => {
         'cover': 'https://example.com/moon.jpg',
         'voice': 'michael'
     });
+});
+
+
+test('articleBook, a thumbnail width Wikimedia does not serve', () => {
+    assert.equal(
+        articleBook({'title': 'Cat', 'cover': 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Siam.jpg/200px-Siam.jpg'}).cover,
+        'https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Siam.jpg/250px-Siam.jpg'
+    );
+});
+
+
+test('thumbnailUrl', () => {
+    const commons = 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/25/Siam.jpg';
+    const thumb = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Siam.jpg';
+
+    // Wikimedia's widths, as is
+    assert.equal(thumbnailUrl(`${commons}/250px-Siam.jpg`), `${commons}/250px-Siam.jpg`);
+    assert.equal(thumbnailUrl(`${thumb}/330px-Siam.jpg?utm_source=x`), `${thumb}/330px-Siam.jpg?utm_source=x`);
+
+    // Other widths, the next of Wikimedia's (the widest if wider)
+    assert.equal(thumbnailUrl(`${commons}/200px-Siam.jpg`), `${commons}/250px-Siam.jpg`);
+    assert.equal(thumbnailUrl(`${commons}/10px-Siam.jpg`), `${commons}/20px-Siam.jpg`);
+    assert.equal(thumbnailUrl(`${thumb}/640px-Siam.jpg?utm_source=x`), `${thumb}/960px-Siam.jpg?utm_source=x`);
+    assert.equal(thumbnailUrl(`${commons}/5000px-Siam.jpg`), `${commons}/3840px-Siam.jpg`);
+
+    // A prefixed thumbnail (a TIFF's or PDF's page)
+    const tif = 'https://upload.wikimedia.org/wikipedia/commons/thumb/6/66/Caine.tif';
+    assert.equal(thumbnailUrl(`${tif}/lossless-page1-200px-Caine.tif.png`), `${tif}/lossless-page1-250px-Caine.tif.png`);
+    assert.equal(thumbnailUrl(`${tif}/page1-330px-Caine.tif.jpg`), `${tif}/page1-330px-Caine.tif.jpg`);
+
+    // Not thumbnails - an original image, another site, and no cover
+    const original = 'https://upload.wikimedia.org/wikipedia/en/f/f0/Film_poster.jpg?utm_source=x';
+    assert.equal(thumbnailUrl(original), original);
+    assert.equal(thumbnailUrl('https://example.com/thumb/a/200px-b.jpg'), 'https://example.com/thumb/a/200px-b.jpg');
+    assert.equal(thumbnailUrl(null), null);
 });
 
 
@@ -213,7 +250,7 @@ test('searchArticles', async () => {
         'gsroffset': '0',
         'prop': 'description|pageimages',
         'piprop': 'thumbnail',
-        'pithumbsize': '200',
+        'pithumbsize': '330',
         'format': 'json',
         'formatversion': '2',
         'origin': '*'
