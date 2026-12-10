@@ -4,6 +4,7 @@ import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {strict as assert} from 'node:assert';
 import {join} from 'node:path';
+import {mkdirSync} from 'node:fs';
 import {setImmediate} from 'node:timers';
 import test from 'node:test';
 
@@ -199,6 +200,7 @@ test('readArchive', async () => {
 
 test('readArchive, error', async () => {
     const archivePath = join(tempDir, 'readArchive', 'missing.tar.bz2');
+    mkdirSync(join(tempDir, 'readArchive'), {'recursive': true});
     await assert.rejects(readArchive(archivePath), (error) => {
         assert.match(error.message, /^tar .+missing\.tar\.bz2: tar( \(child\))?: \S/);
         return true;
@@ -206,10 +208,11 @@ test('readArchive, error', async () => {
 });
 
 
-// A fake tar process - its output (Buffers), its error text, and its exit code; its spawns' arguments in args
+// A fake tar process - its output (Buffers), its error text, and its exit code; its spawns' arguments and directories
+// in args
 function fakeTar(chunks, errors, code, args = []) {
-    return (spawnArgs) => {
-        args.push(spawnArgs);
+    return (spawnArgs, cwd) => {
+        args.push([spawnArgs, cwd]);
         const tar = new EventEmitter();
         tar.stdout = new PassThrough();
         tar.stderr = new PassThrough();
@@ -239,8 +242,10 @@ test('readArchive, chunks', async () => {
     const splits = [0, 10, secondStart + 3, accent + 1, thirdStart, bytes.length - 20, bytes.length];
     const chunks = splits.slice(1).map((end, ix) => bytes.subarray(splits[ix], end));
     const args = [];
-    const records = await readArchive('rdf-files.tar.bz2', fakeTar(chunks, '', 0, args));
-    assert.deepEqual(args, [['-xOjf', 'rdf-files.tar.bz2']]);
+    // (tar runs in the archive's directory, the archive by its name)
+    const archivePath = join('cache', 'gutenberg', 'rdf-files.tar.bz2');
+    const records = await readArchive(archivePath, fakeTar(chunks, '', 0, args));
+    assert.deepEqual(args, [[['-xOjf', 'rdf-files.tar.bz2'], join('cache', 'gutenberg')]]);
     assert.deepEqual(records.map((record) => [record.id, record.title]), [[1, 'First'], [2, 'Café'], [3, 'Third'], [1, 'First']]);
 
     // Nothing

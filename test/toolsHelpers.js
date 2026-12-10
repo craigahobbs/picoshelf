@@ -5,7 +5,7 @@
 
 import {after, mock} from 'node:test';
 import {execFile, execFileSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {strict as assert} from 'node:assert';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
@@ -259,16 +259,19 @@ export function rdfRecord(id, options = {}) {
 
 
 // Write Gutenberg's RDF archive (rdf-files.tar.bz2) of records (rdfRecord's), in order - with the system tar, as the
-// catalog builder reads it
+// catalog builder reads it. tar runs in the records' directory and writes the archive there, by its name, and the
+// archive is moved to its path - GNU tar takes an archive path with a colon (a Windows path's drive) for a remote
+// host's.
 export function writeArchive(path, records) {
     const dir = mkdtempSync(join(tempDir, 'rdf-'));
     const names = records.map((record, index) => {
-        const name = join('cache', 'epub', String(index + 1), `pg${index + 1}.rdf`);
+        const name = `cache/epub/${index + 1}/pg${index + 1}.rdf`;
         mkdirSync(join(dir, name, '..'), {'recursive': true});
         writeFileSync(join(dir, name), record);
         return name;
     });
+    execFileSync('tar', ['-cjf', 'rdf-files.tar.bz2', ...names], {'cwd': dir});
     mkdirSync(join(path, '..'), {'recursive': true});
-    execFileSync('tar', ['-cjf', path, '-C', dir, ...names]);
+    renameSync(join(dir, 'rdf-files.tar.bz2'), path);
     rmSync(dir, {'recursive': true, 'force': true});
 }

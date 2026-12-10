@@ -6,6 +6,7 @@
 //
 // The archive is read with the system tar (bzip2), its records streamed - about 75,000, 2 GB of XML.
 
+import {basename, dirname} from 'node:path';
 import {spawn} from 'node:child_process';
 
 
@@ -95,9 +96,13 @@ export function parseRecord(xml) {
 }
 
 
-// The records of the RDF archive (a tar.bz2 file), each parsed (parseRecord) - spawn runs tar (replaceable for tests)
-export async function readArchive(archivePath, spawnTar = (args) => spawn('tar', args, {'stdio': ['ignore', 'pipe', 'pipe']})) {
-    const tar = spawnTar(['-xOjf', archivePath]);
+// The records of the RDF archive (a tar.bz2 file), each parsed (parseRecord) - spawnTar runs tar in a directory
+// (replaceable for tests). tar runs in the archive's directory and reads the archive by its name, as GNU tar takes an
+// archive path with a colon - a Windows path's drive, "C:\..." - for a remote host's.
+export async function readArchive(
+    archivePath, spawnTar = (args, cwd) => spawn('tar', args, {cwd, 'stdio': ['ignore', 'pipe', 'pipe']})
+) {
+    const tar = spawnTar(['-xOjf', basename(archivePath)], dirname(archivePath));
     // (its exit code once its output is read - its close, after its stdout and stderr end)
     const closed = new Promise((resolve) => {
         tar.on('close', resolve);
