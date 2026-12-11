@@ -41,7 +41,7 @@ superclean:
 
 
 help:
-	@echo '            [app|catalog|run]'
+	@echo '            [app|catalog|check-catalog|run]'
 
 
 # The site, build/app/ - index.html and its icons and manifest (static/), the app (lib/), the catalog and its Standard
@@ -114,7 +114,15 @@ icons:
 	done
 
 
-# The book catalog, data/catalog.json - each book's narrator cast by a local Ollama decision model (tools/voicecast.js)
+# The book catalog, data/catalog.json - each book's narrator cast by a local Ollama decision model (tools/voicecast.js).
+# On macOS, caffeinate keeps the computer awake for the build (idle sleep pauses it for hours).
 .PHONY: catalog
 catalog: build/npm.build
-	node tools/catalog.js
+	$(if $(shell command -v caffeinate 2>/dev/null),caffeinate -i )node tools/catalog.js
+
+
+# Check the catalog against its sources, live - a sample of each source's books read as the app reads them, with their
+# covers (tools/checkcatalog.js) - after building it, and now and then (the sources change)
+.PHONY: check-catalog
+check-catalog: build/npm.build
+	node tools/checkcatalog.js

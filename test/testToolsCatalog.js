@@ -33,6 +33,7 @@ test('parseArgs, defaults', () => {
     assert.equal(options.pageMaxAge, 365);
     assert.equal(options.cacheOnly, false);
     assert.equal(options.fresh, false);
+    assert.equal(options.allowDrops, false);
     assert.equal(options.voiceModel, 'kev:9b-nvfp4');
     assert.match(options.output, /data[/\\]catalog\.json$/);
 });
@@ -42,11 +43,11 @@ test('parseArgs, arguments', () => {
     assert.deepEqual(
         parseArgs([
             '--books', '100', '--popular', '20', '--gutenberg', '10', '--standardebooks', '5', '--wikisource', '3', '--max-age', '0',
-            '--page-max-age', '7', '--cache-only', '--fresh', '--voice-model', 'test:1b', '-o', 'out.json'
+            '--page-max-age', '7', '--cache-only', '--fresh', '--allow-drops', '--voice-model', 'test:1b', '-o', 'out.json'
         ]),
         {
             'books': 100, 'popular': 20, 'gutenberg': 10, 'standardebooks': 5, 'wikisource': 3, 'maxAge': 0, 'pageMaxAge': 7,
-            'cacheOnly': true, 'fresh': true, 'output': 'out.json', 'voiceModel': 'test:1b'
+            'cacheOnly': true, 'fresh': true, 'allowDrops': true, 'output': 'out.json', 'voiceModel': 'test:1b'
         }
     );
 });
@@ -151,6 +152,15 @@ test('surnameKeys', () => {
 
 test('gutenbergTitle', () => {
     assert.deepEqual(gutenbergTitle('Pride and prejudice'), {'title': 'Pride and Prejudice', 'subtitle': ''});
+
+    // Library record subfield codes - a subtitle's dropped, a credit's with its text, a volume's a comma (not a price)
+    assert.deepEqual(gutenbergTitle('Saved at sea : $b a lighthouse story'), {'title': 'Saved at Sea', 'subtitle': 'A Lighthouse Story'});
+    assert.deepEqual(gutenbergTitle('Peter Pan : $b [Peter and Wendy]'), {'title': 'Peter Pan', 'subtitle': '[Peter and Wendy]'});
+    assert.deepEqual(
+        gutenbergTitle('The child : $b his nature $c translated and annotated'), {'title': 'The Child', 'subtitle': 'His Nature'}
+    );
+    assert.deepEqual(gutenbergTitle('The world\'s war events $v Volume 3'), {'title': 'The World\'s War Events, Volume 3', 'subtitle': ''});
+    assert.deepEqual(gutenbergTitle('The $30,000 bequest'), {'title': 'The $30,000 Bequest', 'subtitle': ''});
     assert.deepEqual(
         gutenbergTitle('Frankenstein; Or, The Modern Prometheus'),
         {'title': 'Frankenstein', 'subtitle': 'Or, The Modern Prometheus'}

@@ -1,7 +1,7 @@
 import {
     cacheDir, resetCache, tempDir, wikiSite, wikidataRow, wikisourceHtml, withSite, wordsHtml, writeCache
 } from './toolsHelpers.js';
-import {existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync} from 'node:fs';
 import {strict as assert} from 'node:assert';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
@@ -10,8 +10,8 @@ import test from 'node:test';
 
 // The tools - imported after toolsHelpers.js sets their cache directory
 const {
-    chooseWikisource, estimateDownloads, fetchCached, isCatalogWork, logChanges, saveCovers, surnameKeys, wikipediaArticles,
-    wikisourceCandidates, wikisourceText
+    chooseWikisource, estimateDownloads, fetchCached, isCatalogWork, logChanges, pruneCovers, saveCovers, surnameKeys,
+    wikipediaArticles, wikisourceCandidates, wikisourceText
 } = await import('../tools/catalog.js');
 const {qualityVersion} = await import('../tools/quality.js');
 const {readJSONCache} = await import('../tools/decide.js');
@@ -52,8 +52,12 @@ test('saveCovers', async () => {
     assert.deepEqual(books.map((book) => book.cover), [
         'covers/standardebooks/a_one.jpg', 'covers/standardebooks/a_same.jpg', null, null, null
     ]);
-    assert.deepEqual(readdirSync(coversDir).sort(), ['a_one.jpg', 'a_same.jpg']);
+    assert.deepEqual(readdirSync(coversDir).sort(), ['a_one.jpg', 'a_same.jpg', 'old_book.jpg']);
     assert.equal(readFileSync(join(coversDir, 'a_one.jpg'), 'utf-8'), 'one');
+
+    // The covers no book uses removed (once the catalog is written)
+    pruneCovers([...books, {'id': 'other', 'cover': 'https://example.com/cover.jpg'}], {output});
+    assert.deepEqual(readdirSync(coversDir).sort(), ['a_one.jpg', 'a_same.jpg']);
     assert.deepEqual(calls.map(([url]) => url), [
         'https://standardebooks.org/images/covers/a_one/abc/cover.jpg',
         'https://standardebooks.org/images/covers/a_same/abc/cover.jpg',
@@ -73,6 +77,7 @@ test('saveCovers', async () => {
     assert.equal(againCalls.length, 0);
     assert.equal(again[0].cover, 'covers/standardebooks/a_one.jpg');
     assert.equal(readFileSync(join(coversDir, 'a_one.jpg'), 'utf-8'), 'one');
+    pruneCovers(again, {output});
     assert.deepEqual(readdirSync(coversDir), ['a_one.jpg']);
 });
 
@@ -94,9 +99,10 @@ test('wikisourceCandidates', async () => {
         wikidataRow('Poems/The Raven', 'Q2'),
         wikidataRow('The Odyssey (Butler)', 'Q3', {'date': '-0700-01-01T00:00:00Z', 'authors': 'Homer', 'images': ['', 'Odyssey.jpg']}),
         wikidataRow('Undated', 'Q4', {'date': 'unknown'}),
-        wikidataRow('Zero', 'Q5', {'date': '0000-01-01T00:00:00Z'}),
-        // (another work's edition on the same page)
-        wikidataRow('Zero', 'Q6')
+        wikidataRow('Zero', 'Q5', {'date': '0000-01-01T00:00:00Z', 'wikipedia': 'Zero Two'}),
+        // (other works' editions on the same page - the one whose article's title sorts first)
+        wikidataRow('Zero', 'Q6', {'wikipedia': 'Zero One'}),
+        wikidataRow('Zero', 'Q7', {'wikipedia': 'Zero Three'})
     ];
     let candidates;
     const {calls, output} = await withSite(wikiSite({rows}), async () => {
@@ -112,7 +118,7 @@ test('wikisourceCandidates', async () => {
             'subjects': [], 'image': 'Odyssey.jpg'
         },
         {'title': 'Undated', 'validated': true, 'wikipedia': 'Undated', 'year': null, 'authors': [], 'subjects': [], 'image': null},
-        {'title': 'Zero', 'validated': true, 'wikipedia': 'Zero', 'year': null, 'authors': [], 'subjects': [], 'image': null}
+        {'title': 'Zero', 'validated': true, 'wikipedia': 'Zero One', 'year': null, 'authors': [], 'subjects': [], 'image': null}
     ]);
     assert.equal(calls.length, 1);
     assert.match(calls[0][0], /^https:\/\/query\.wikidata\.org\/sparql\?query=SELECT.+&format=json$/);
@@ -347,6 +353,28 @@ test('fetchCached, body read errors', async () => {
 });
 
 
+test('fetchCached, a missing page expires', async () => {
+    resetCache();
+    const site = {'https://example.com/page': () => new Response('Not Found', {'status': 404})};
+    const pageOptions = {...options, 'maxAge': 365};
+    await withSite(site, async () => {
+        assert.equal(await fetchCached('https://example.com/page', 'page.html', pageOptions), null);
+    });
+
+    // Cached - not fetched again; a month old - fetched again (though the page's cache is kept a year)
+    const {calls} = await withSite(site, async () => {
+        assert.equal(await fetchCached('https://example.com/page', 'page.html', pageOptions), null);
+    });
+    assert.equal(calls.length, 0);
+    const old = new Date(Date.now() - 31 * 86400000);
+    utimesSync(join(cacheDir, 'page.html.404'), old, old);
+    const {calls: expiredCalls} = await withSite({'https://example.com/page': () => new Response('Found')}, async () => {
+        assert.equal(await fetchCached('https://example.com/page', 'page.html', pageOptions), 'Found');
+    });
+    assert.equal(expiredCalls.length, 1);
+});
+
+
 test('fetchCached, check', async () => {
     resetCache();
     const site = {'https://example.com/api': () => new Response('{"error": "busy"}')};
@@ -381,11 +409,25 @@ test('chooseWikisource', async () => {
         'Untitled Work (1925)': chapters('Untitled Work (1925)'),
         'Untitled Work (1925)/I': wikisourceHtml(wordsHtml(10000))
     };
-    const articles = {'The Voyage (1920)': {'views': 100, 'extract': 'A novel of the sea.'}, 'Kept': {'views': 1000}};
-    // (kept - a book no longer a candidate, a candidate, and a candidate now one of the catalog's books)
-    const keptBook = (id) => ({'source': 'wikisource', id, 'title': id, 'wikipedia': id, 'downloads': 0});
-    const kept = [keptBook('Kept'), keptBook('Kept Work'), keptBook('Treasure Island (Century edition)')];
-    candidates.push(candidate('Kept Work'), candidate('Treasure Island (Century edition)'));
+    const articles = {
+        'The Voyage (1920)': {'views': 100, 'extract': 'A novel of the sea.'}, 'Kept': {'views': 1000},
+        'Read Work': {'views': 10, 'extract': 'An essay.'}
+    };
+    // (kept - a book no longer a candidate, a candidate not read, a candidate read - its details refreshed, its article
+    // now another - and a candidate now one of the catalog's books)
+    const keptBook = (id, wikipedia = id) => ({'source': 'wikisource', id, 'title': id, wikipedia, 'downloads': 0});
+    const kept = [
+        keptBook('Kept'), keptBook('Kept Work'), keptBook('Read Work', 'Old Article'), keptBook('Treasure Island (Century edition)')
+    ];
+    candidates.push(
+        candidate('Kept Work'), candidate('Read Work', {'subjects': ['Essays'], 'image': 'Read Work.jpg'}),
+        candidate('Treasure Island (Century edition)')
+    );
+    writeCache('wikisource/quality.json', JSON.stringify({
+        'Read Work': {
+            'version': qualityVersion, 'title': 'Read Work (2nd edition)', 'author': 'A Reader (1800-1870)', 'words': 20000, 'reason': null
+        }
+    }));
     const otherBooks = [{'title': 'Treasure Island', 'author': 'Robert Louis Stevenson'}];
     // (two calibration books - each estimate their middle, 50)
     const calibration = [{'views': 100, 'downloads': 10}, {'views': 1000, 'downloads': 90}];
@@ -395,7 +437,14 @@ test('chooseWikisource', async () => {
     });
     assert.deepEqual(books, [
         {...kept[0], 'downloads': 50},
-        {...kept[1], 'downloads': 50},
+        {...kept[1], 'downloads': 0},
+        {
+            'source': 'wikisource', 'id': 'Read Work', 'title': 'Read Work', 'author': 'A Reader', 'description': 'An essay.',
+            'subjects': ['Essays'], 'language': 'en',
+            'cover': 'https://commons.wikimedia.org/wiki/Special:FilePath/Read_Work.jpg?width=330',
+            'wikipedia': 'Read Work', 'words': 20000, 'text': {'url': 'https://en.wikisource.org/wiki/Read_Work', 'format': 'wikisource'},
+            'downloads': 50
+        },
         {
             'source': 'wikisource', 'id': 'The Voyage (1920)', 'title': 'The Voyage', 'subtitle': 'A Tale of the Sea', 'author': 'A Sailor',
             'description': 'A novel of the sea.', 'subjects': [], 'language': 'en', 'cover': null, 'wikipedia': 'The Voyage (1920)',
@@ -404,13 +453,13 @@ test('chooseWikisource', async () => {
         {
             'source': 'wikisource', 'id': 'Untitled Work (1925)', 'title': 'Untitled Work', 'author': 'First Author, Second Author',
             'description': '', 'subjects': ['Sea stories'], 'language': 'en', 'cover': null, 'wikipedia': 'Untitled Work (1925)',
-            'words': 10000, 'text': {'url': 'https://en.wikisource.org/wiki/Untitled_Work_(1925)', 'format': 'wikisource'}, 'downloads': 50
+            'words': 10000, 'text': {'url': 'https://en.wikisource.org/wiki/Untitled_Work_(1925)', 'format': 'wikisource'}, 'downloads': 0
         }
     ]);
     assert.deepEqual(output, [
-        'Wikisource: 51 new candidates (3 kept or in the catalog)',
+        'Wikisource: 51 new candidates (4 kept or in the catalog)',
         'Wikisource: 50 of 51 works read',
-        'Wikisource: 2 new books, 2 kept, 1 now the catalog\'s books (49 missing)'
+        'Wikisource: 2 new books, 3 kept, 1 now the catalog\'s books (49 missing)'
     ]);
 
     // Cache-only - a work not read; then every work passed

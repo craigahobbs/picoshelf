@@ -28,9 +28,13 @@ Package-specific targets:
 - `make run` - `make app`, then serve `build/app/` at http://localhost:8000/
 - `make icons` - render `static/icon.svg` into the PNG icons (`static/*.png`) with headless Chrome - after changing the icon
 - `make catalog` - rebuild `data/catalog.json` and `data/covers/` (`tools/catalog.js`; needs a local Ollama - a first
-  build decides every candidate's genre and every book's narrator, hours on the GPU). A rebuild is sticky: it keeps the
-  existing catalog's Gutenberg and Wikisource books and their decisions (so without `cache/` it still decides only new
-  books); `--fresh` builds anew
+  build decides every candidate's genre and every book's narrator, hours on the GPU; under `caffeinate` on macOS). A
+  rebuild is sticky: it keeps the existing catalog's Gutenberg and Wikisource books and their decisions (so without
+  `cache/` it still decides only new books), refreshing their details; it fails rather than drop many of a source's
+  books (`--allow-drops`); `--fresh` builds anew
+- `make check-catalog` - check the catalog against its sources, live (`tools/checkcatalog.js` - a sample of each
+  source's books read by the app's source code with the app's origin, and their covers as cross-site images); the
+  builder's tests fake every site, so run this after a build
 
 ## Code
 

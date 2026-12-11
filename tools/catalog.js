@@ -8,12 +8,14 @@
 // catalog).
 //
 // The catalog is sticky: a rebuild keeps the catalog's books (the output file's) - unless their source no longer has
-// them, or a Gutenberg book is a new Standard Ebooks book's edition - with their genres and narrators, and adds the
-// sources' new books. Gutenberg's books are chosen again only to fill the catalog to --books. --fresh builds it anew.
+// them, or a Gutenberg book is a new Standard Ebooks book's edition - with their genres and narrators (their details -
+// titles, descriptions, covers - their sources' current ones), and adds the sources' new books. Gutenberg's books are
+// chosen again only to fill the catalog to --books. --fresh builds it anew. A rebuild that would drop more than a few of
+// a source's books fails instead (the source has more likely changed than its books), unless --allow-drops.
 //
 // node tools/catalog.js [--books <count>] [--popular <count>] [--gutenberg <count>] [--standardebooks <count>]
 //                       [--wikisource <count>] [--max-age <days>] [--page-max-age <days>] [--cache-only] [--fresh]
-//                       [--voice-model <model>] [-o <file>]
+//                       [--allow-drops] [--voice-model <model>] [-o <file>]
 //
 //   --books <count>           the catalog's size - its Standard Ebooks books and the Gutenberg books (default 5000;
 //                             Wikisource's books are more)
@@ -29,6 +31,7 @@
 //                             they rarely change)
 //   --cache-only              no network requests - build from the cache alone (uncached pages and texts are left out)
 //   --fresh                   build the catalog anew - not from the output file's books
+//   --allow-drops             write the catalog even if it drops many of a source's books
 //   --voice-model <model>     the Ollama decision model that casts each book's narrator and chooses its genres (default
 //                             tools/decide.js's)
 //   -o <file>                 the output file (default data/catalog.json)
@@ -118,7 +121,7 @@ const subjectCount = 8;
 export function parseArgs(args) {
     const options = {
         'books': 5000, 'popular': 1000, 'gutenberg': 16000, 'standardebooks': Infinity, 'wikisource': Infinity, 'maxAge': 30,
-        'pageMaxAge': 365, 'cacheOnly': false, 'fresh': false,
+        'pageMaxAge': 365, 'cacheOnly': false, 'fresh': false, 'allowDrops': false,
         'output': join(root, 'data', 'catalog.json'), 'voiceModel': decisionModel
     };
     for (let ix = 0; ix < args.length; ix++) {
@@ -135,6 +138,8 @@ export function parseArgs(args) {
             options.wikisource = Number(args[++ix]);
         } else if (arg === '--fresh') {
             options.fresh = true;
+        } else if (arg === '--allow-drops') {
+            options.allowDrops = true;
         } else if (arg === '--max-age') {
             options.maxAge = Number(args[++ix]);
         } else if (arg === '--page-max-age') {
@@ -241,17 +246,19 @@ export async function fetchRetry(url, {method = 'GET', headers = {}, timeout = 6
 }
 
 
-// Fetch a URL's text, cached in a file under cache/catalog/ - null for a 404 (cached as well). Cached files older than
-// options.maxAge days are refetched (Infinity keeps them forever). With options.cacheOnly (--cache-only), any cached
+// Fetch a URL's text, cached in a file under cache/catalog/ - null for a 404 (cached as well, for at most missingMaxAge
+// days - a page missing for a while shouldn't keep its book out for a year). Cached files older than options.maxAge days
+// are refetched (Infinity keeps them forever). With options.cacheOnly (--cache-only), any cached
 // file is used and an uncached URL is null. A response check(text) rejects (an error message - an API's error) isn't
 // cached, and throws. A body that fails to read (a timeout, a dropped connection) is fetched again, up to bodyAttempts
 // times.
 const bodyAttempts = 3;
+const missingMaxAge = 30;
 export async function fetchCached(url, cacheName, {maxAge, cacheOnly}, timeout = 60000, check = () => null) {
     const cachePath = join(cacheDir, cacheName);
     const missingPath = `${cachePath}.404`;
-    for (const path of [cachePath, missingPath]) {
-        if (existsSync(path) && (cacheOnly || (Date.now() - statSync(path).mtimeMs) < maxAge * 86400000)) {
+    for (const [path, pathMaxAge] of [[cachePath, maxAge], [missingPath, Math.min(maxAge, missingMaxAge)]]) {
+        if (existsSync(path) && (cacheOnly || (Date.now() - statSync(path).mtimeMs) < pathMaxAge * 86400000)) {
             return path === cachePath ? readFileSync(path, 'utf-8') : null;
         }
     }
@@ -501,12 +508,14 @@ export function standardEbook(item, doc) {
 
 // Save the Standard Ebooks books' covers beside the catalog (covers/standardebooks/<book>.jpg - the site serves its
 // covers only to its own pages, so the app can't show them from there): each book's cover the saved file's path,
-// relative to the catalog (null if it couldn't be fetched), and the old covers removed. Each cover is fetched once (its
-// URL names its version) - the 1x JPEG, 242 x 363, the size of Gutenberg's covers.
+// relative to the catalog (null if it couldn't be fetched). Each cover is fetched once (its URL names its version) - the
+// 1x JPEG, 242 x 363, the size of Gutenberg's covers. The covers no book uses are removed once the catalog is written
+// (pruneCovers).
+const coversPath = 'covers/standardebooks/';
 export async function saveCovers(books, options) {
-    const coversDir = join(dirname(options.output), 'covers', 'standardebooks');
+    const coversDir = join(dirname(options.output), coversPath);
     mkdirSync(coversDir, {'recursive': true});
-    const names = new Set();
+    let saved = 0;
     let missing = 0;
     for (const book of books) {
         const url = book.cover?.replace(/\/cover@2x\.jpg$/, '/cover.jpg') ?? null;
@@ -529,13 +538,21 @@ export async function saveCovers(books, options) {
         if (!existsSync(coverPath) || !readFileSync(coverPath).equals(readFileSync(path))) {
             copyFileSync(path, coverPath);
         }
-        names.add(name);
-        book.cover = `covers/standardebooks/${name}`;
+        saved++;
+        book.cover = `${coversPath}${name}`;
     }
-    for (const name of readdirSync(coversDir).filter((file) => !names.has(file))) {
+    log(`Standard Ebooks: ${saved} covers (${missing} without one)`);
+}
+
+
+// Remove the saved covers (saveCovers) that no catalog book uses
+export function pruneCovers(books, options) {
+    const coversDir = join(dirname(options.output), coversPath);
+    const used = new Set(books.map((book) => book.cover).filter((cover) => cover?.startsWith(coversPath)).
+        map((cover) => cover.slice(coversPath.length)));
+    for (const name of readdirSync(coversDir).filter((file) => !used.has(file))) {
         unlinkSync(join(coversDir, name));
     }
-    log(`Standard Ebooks: ${names.size} covers (${missing} without one)`);
 }
 
 
@@ -561,9 +578,12 @@ export async function gutenbergRecords(options) {
 
 
 // A Gutendex title as a title and subtitle - one line, split at the first colon, semicolon, or dash outside
-// parentheses, without a generic subtitle ("A Novel", "Complete"), and a long subtitle shortened
+// parentheses, without a generic subtitle ("A Novel", "Complete"), and a long subtitle shortened. Some of Gutenberg's
+// titles keep their library record's subfield codes ("Saved at sea : $b a lighthouse story", "... $c By Wm. C. Taylor.",
+// "... $v Volume 3") - a subtitle's code is dropped, a credit's with its text, and a volume's made a comma.
 const subtitleLength = 100;
-export function gutenbergTitle(rawTitle) {
+export function gutenbergTitle(recordTitle) {
+    const rawTitle = recordTitle.replace(/\s*\$c\s[^]*$/, '').replace(/\s*\$v\s+/g, ', ').replace(/\$[a-z]\s+/g, '');
     const oneLine = rawTitle.replace(/\s*[\r\n]+\s*/g, (match, offset) => (/[;:,]$/.test(rawTitle.slice(0, offset)) ? ' ' : ': ')).trim();
     const separator = [...oneLine.matchAll(/\s*(?:[:;]|\s[—–]\s|\s-{1,2}\s|—|--)\s*/g)].find((match) => {
         const prefix = oneLine.slice(0, match.index);
@@ -683,6 +703,30 @@ export function isReferenceWork(result) {
 }
 
 
+// A Gutenberg record's display authors ("Mary Wollstonecraft Shelley, Percy Bysshe Shelley")
+function gutenbergAuthors(record) {
+    return record.authors.map((person) => gutenbergAuthor(person.name)).filter((name) => name !== '').join(', ');
+}
+
+
+// A Gutenberg record as a catalog book - without its rank, words, and text - with its downloads
+export function gutenbergBook(record) {
+    const {title, subtitle} = gutenbergTitle(record.title);
+    return {
+        'source': 'gutenberg',
+        'id': String(record.id),
+        title,
+        ...(subtitle === '' ? {} : {subtitle}),
+        'author': gutenbergAuthors(record),
+        'description': gutenbergDescription(record.summaries[0] ?? ''),
+        'subjects': gutenbergSubjects(record),
+        'language': 'en',
+        'cover': record.formats['image/jpeg'] ?? null,
+        'downloads': record.download_count
+    };
+}
+
+
 // The Gutenberg candidates - the most-downloaded options.gutenberg books in GITenberg (repositories - the newest
 // Gutenberg books aren't, and their first month's downloads are high), without reference works, Standard Ebooks
 // duplicates, or less popular editions of a book - each a catalog book (without its rank, words, and text) with its
@@ -707,7 +751,7 @@ export function gutenbergCandidates(records, seBooks, repositories, options) {
         // A Standard Ebooks book's edition - its downloads are the Standard Ebooks book's popularity (every record's,
         // past the candidates too)
         const {title, subtitle} = gutenbergTitle(record.title);
-        const author = record.authors.map((person) => gutenbergAuthor(person.name)).filter((name) => name !== '').join(', ');
+        const author = gutenbergAuthors(record);
         const workTitle = subtitle === '' ? title : `${title} ${subtitle}`;
         const seBook = surnameKeys(author).flatMap((surname) => seByAuthor.get(surname) ?? []).
             find((book) => isSameWork(workTitle, book.title));
@@ -734,20 +778,7 @@ export function gutenbergCandidates(records, seBooks, repositories, options) {
             continue;
         }
         fullTitles.add(fullTitle);
-        candidates.push({
-            'source': 'gutenberg',
-            'id': String(record.id),
-            title,
-            ...(subtitle === '' ? {} : {subtitle}),
-            author,
-            'description': gutenbergDescription(record.summaries[0] ?? ''),
-            'subjects': gutenbergSubjects(record),
-            'language': 'en',
-            'cover': record.formats['image/jpeg'] ?? null,
-            'downloads': record.download_count,
-            'notable': isNotable(record),
-            'serial': isSerial(record)
-        });
+        candidates.push({...gutenbergBook(record), 'notable': isNotable(record), 'serial': isSerial(record)});
     }
     log(`Gutenberg: ${candidates.length} candidates (${notInGitenberg} not in GITenberg, ${seDuplicates} Standard Ebooks ` +
         `duplicates, ${gutenbergDuplicates} duplicate editions, ${referenceWorks} reference works)`);
@@ -1089,9 +1120,16 @@ export async function wikisourceCandidates(options) {
             byWork.set(row.work.value, candidate);
         }
     }
-    // (one candidate a page - a page can be several works' edition, as a volume of two novels)
-    const candidates = [...new Map([...byWork.values()].map((candidate) => [candidate.title, candidate])).values()].
-        slice(0, options.wikisource);
+    // (one candidate a page - a page can be several works' edition, as a volume of two novels: the one whose article's
+    // title sorts first, the same in every build - Wikidata's results come in no particular order)
+    const byPage = new Map();
+    for (const candidate of byWork.values()) {
+        const other = byPage.get(candidate.title);
+        if (other === undefined || candidate.wikipedia < other.wikipedia) {
+            byPage.set(candidate.title, candidate);
+        }
+    }
+    const candidates = [...byPage.values()].slice(0, options.wikisource);
     log(`Wikisource: ${candidates.length} candidates (proofread editions of works with a Wikipedia article)`);
     return candidates;
 }
@@ -1266,9 +1304,34 @@ function commonsThumbnail(name) {
 }
 
 
+// A Wikisource candidate as a catalog book - without its rank and downloads - from its text (wikisourceText - its
+// header's title and author, its words) and its Wikipedia article's introduction (articles - wikipediaArticles's)
+function wikisourceBook(candidate, text, articles) {
+    // (without a header title's edition or imprint note - "(1st Edition)", "(London: W. Collins Sons & Co., 1917)" - or
+    // an author's years - "Robert Burns (1759-1796)")
+    const headerTitle = text.title.replace(/\s*\([^()]*(?:\b\d{4}\b|edition)[^()]*\)$/i, '');
+    const {title, subtitle} = gutenbergTitle(headerTitle || candidate.title.replace(/\s*\([^)]*\)$/, ''));
+    return {
+        'source': 'wikisource',
+        'id': candidate.title,
+        title,
+        ...(subtitle === '' ? {} : {subtitle}),
+        'author': text.author.replace(/\s*\(\d{3,4}\s*[-–]\s*\d{3,4}\)/g, '') || candidate.authors.join(', '),
+        'description': trimDescription(articles.get(candidate.wikipedia)?.extract ?? ''),
+        'subjects': candidate.subjects,
+        'language': 'en',
+        'cover': candidate.image === null ? null : commonsThumbnail(candidate.image),
+        'wikipedia': candidate.wikipedia,
+        'words': text.words,
+        'text': {'url': `${wikisourceURL}${encodeURIComponent(candidate.title.replaceAll(' ', '_'))}`, 'format': 'wikisource'}
+    };
+}
+
+
 // Choose the Wikisource books - the candidates that aren't the catalog's books (otherBooks) and whose texts pass, each a
 // catalog book (without its rank) with its downloads estimate (estimateDownloads - calibration); kept are the previous
-// catalog's Wikisource books, kept as they are (their downloads estimated again) unless they're now the catalog's books
+// catalog's Wikisource books, kept (their details their candidates' and texts' current ones, if they're read - else as
+// they are) unless they're now the catalog's books
 export async function chooseWikisource(candidates, otherBooks, kept, calibration, options) {
     const booksBySurname = new Map();
     for (const book of otherBooks) {
@@ -1311,39 +1374,27 @@ export async function chooseWikisource(candidates, otherBooks, kept, calibration
         }
     }
 
-    // The books - their descriptions their Wikipedia articles' introductions
+    // The books - their descriptions their Wikipedia articles' introductions (a kept book's its candidate's article's)
     const passed = fresh.filter((candidate, ix) => texts[ix]?.reason === null);
-    const articles = await wikipediaArticles(
-        [...passed.map((candidate) => candidate.wikipedia), ...kept.map((book) => book.wikipedia)], options
-    );
-    const books = passed.map((candidate) => {
-        const text = texts[fresh.indexOf(candidate)];
-        // (without a header title's edition or imprint note - "(1st Edition)", "(London: W. Collins Sons & Co., 1917)" - or
-        // an author's years - "Robert Burns (1759-1796)")
-        const headerTitle = text.title.replace(/\s*\([^()]*(?:\b\d{4}\b|edition)[^()]*\)$/i, '');
-        const {title, subtitle} = gutenbergTitle(headerTitle || candidate.title.replace(/\s*\([^)]*\)$/, ''));
-        return {
-            'source': 'wikisource',
-            'id': candidate.title,
-            title,
-            ...(subtitle === '' ? {} : {subtitle}),
-            'author': text.author.replace(/\s*\(\d{3,4}\s*[-–]\s*\d{3,4}\)/g, '') || candidate.authors.join(', '),
-            'description': trimDescription(articles.get(candidate.wikipedia)?.extract ?? ''),
-            'subjects': candidate.subjects,
-            'language': 'en',
-            'cover': candidate.image === null ? null : commonsThumbnail(candidate.image),
-            'wikipedia': candidate.wikipedia,
-            'words': text.words,
-            'text': {'url': `${wikisourceURL}${encodeURIComponent(candidate.title.replaceAll(' ', '_'))}`, 'format': 'wikisource'}
-        };
+    const articles = await wikipediaArticles([
+        ...passed.map((candidate) => candidate.wikipedia),
+        ...keptBooks.map((book) => candidatesByTitle.get(book.id)?.wikipedia ?? book.wikipedia)
+    ], options);
+    const books = passed.map((candidate) => wikisourceBook(candidate, texts[fresh.indexOf(candidate)], articles));
+    const refreshed = keptBooks.map((book) => {
+        const candidate = candidatesByTitle.get(book.id);
+        const text = textCache[book.id];
+        return candidate === undefined || text === undefined ? book : wikisourceBook(candidate, text, articles);
     });
     const sortedReasons = Object.entries(reasons).sort((first, second) => second[1] - first[1]).
         map(([reason, count]) => `${count} ${reason}`).join(', ');
     const dropped = kept.length === keptBooks.length ? '' : `, ${kept.length - keptBooks.length} now the catalog's books`;
     log(`Wikisource: ${books.length} new books, ${keptBooks.length} kept${dropped}${sortedReasons === '' ? '' : ` (${sortedReasons})`}`);
-    return [...keptBooks, ...books].map((book) => ({
-        ...book, 'downloads': estimateDownloads(articles.get(book.wikipedia)?.views ?? 0, calibration)
-    }));
+    // (a book whose article's views are unknown ranks last - the calibration's books are all popular ones)
+    return [...refreshed, ...books].map((book) => {
+        const views = articles.get(book.wikipedia)?.views;
+        return {...book, 'downloads': views === undefined ? 0 : estimateDownloads(views, calibration)};
+    });
 }
 
 
@@ -1420,6 +1471,27 @@ export function logChanges(previous, books) {
 }
 
 
+// Check that the catalog doesn't drop many of a source's books (more than dropLimit, and dropShare of them) - a source
+// that changed its pages or its API (as when Standard Ebooks' downloads began to need a "thank you" page) more likely
+// than its books - unless options.allowDrops
+const dropLimit = 25;
+const dropShare = 0.05;
+export function checkDrops(previous, books, options) {
+    if (options.allowDrops) {
+        return;
+    }
+    const current = new Set(books.map(bookKey));
+    for (const [source, {name}] of Object.entries(sources)) {
+        const sourceBooks = [...previous.values()].filter((book) => book.source === source);
+        const dropped = sourceBooks.filter((book) => !current.has(bookKey(book))).length;
+        if (dropped > Math.max(dropLimit, dropShare * sourceBooks.length)) {
+            throw new Error(`The catalog would drop ${dropped} of its ${sourceBooks.length} ${name} books - has the source changed? ` +
+                '(--allow-drops writes it anyway)');
+        }
+    }
+}
+
+
 // Build the catalog with options (parseArgs's)
 export async function buildCatalog(options) {
     const previous = previousBooks(options);
@@ -1434,11 +1506,15 @@ export async function buildCatalog(options) {
     await saveCovers(seBooks, options);
 
     // The previous catalog's Gutenberg books - kept while Gutenberg's catalog and GITenberg have them (all, if either
-    // couldn't be read), unless one is now a Standard Ebooks book's edition
+    // couldn't be read), unless one is now a Standard Ebooks book's edition - their details their records' current ones
+    // (their texts as they are - GITenberg's texts don't change)
     const recordsById = new Map(records.map((record) => [String(record.id), record]));
     const keptGutenberg = [...previous.values()].filter((book) => book.source === 'gutenberg' && options.gutenberg > 0 &&
         (records.length === 0 || recordsById.has(book.id)) && (repositories.size === 0 || repositories.has(book.id)) &&
-        !seEditions.has(book.id)).map((book) => keptBook(book, recordsById.get(book.id)?.download_count ?? 0));
+        !seEditions.has(book.id)).map((book) => {
+        const record = recordsById.get(book.id);
+        return record === undefined ? keptBook(book, 0) : {...gutenbergBook(record), 'words': book.words, 'text': book.text};
+    });
 
     // Gutenberg's new books - those that fill the catalog to options.books (every candidate's genres decided - the genres
     // choose them)
@@ -1481,10 +1557,12 @@ export async function buildCatalog(options) {
         'genres': genreNames(),
         'books': books.map((book) => ({...book, 'voice': voices[bookKey(book)], 'genres': genres[bookKey(book)]}))
     };
+    logChanges(previous, catalog.books);
+    checkDrops(previous, catalog.books, options);
     const json = catalogJSON(catalog);
     JSON.parse(json);
     writeFileAtomic(options.output, json);
-    logChanges(previous, catalog.books);
+    pruneCovers(catalog.books, options);
     log(`${options.output}: ${seBooks.length} Standard Ebooks, ${gutenberg.length} Gutenberg, and ${wikisource.length} Wikisource ` +
         `books, ${json.length} bytes`);
 }
@@ -1497,8 +1575,9 @@ async function main() {
 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    // (an error exits at once - the build's other requests would run on)
     main().catch((error) => {
-        process.stderr.write(`error: ${error.message}\n`);
         process.exitCode = 1;
+        process.stderr.write(`error: ${error.message}\n`, () => process.exit());
     });
 }

@@ -934,6 +934,38 @@ test('buildCatalog, sticky, with Wikisource', async () => {
     assert.deepEqual(fillLines.filter((line) => line.startsWith('  biography')), [
         '  biography: 3 books of 40 - 2 Standard Ebooks, 1 kept, 0 Gutenberg of 1 tried (1 too short)'
     ]);
+
+    // A kept Gutenberg book's details its record's (an older build's title and description replaced), its decisions and
+    // text kept
+    const stale = JSON.parse(readFileSync(output, 'utf-8'));
+    const staleTale = stale.books.find((book) => book.id === '98');
+    Object.assign(staleTale, {'title': 'An Old Title', 'description': 'An old description.', 'voice': 'grace'});
+    writeFileSync(output, JSON.stringify(stale));
+    await withSite(newSite, async () => {
+        await buildCatalog({...options, 'books': 4, 'wikisource': 0});
+    });
+    const tale = JSON.parse(readFileSync(output, 'utf-8')).books.find((book) => book.id === '98');
+    assert.equal(tale.title, 'A Tale of Two Cities');
+    assert.equal(tale.description, 'A book about a tale of two cities.');
+    assert.equal(tale.voice, 'grace');
+    assert.deepEqual(tale.text, staleTale.text);
+
+    // Many of a source's books dropped - the catalog isn't written (a source's change more likely than its books), unless
+    // allowed
+    const many = JSON.parse(readFileSync(output, 'utf-8'));
+    many.books.push(...Array.from({'length': 26}, (unused, ix) => ({...tale, 'id': String(90000 + ix)})));
+    writeFileSync(output, JSON.stringify(many));
+    await withSite(newSite, async () => {
+        await assert.rejects(buildCatalog({...options, 'books': 4, 'wikisource': 0}), {
+            'message': 'The catalog would drop 26 of its 27 Project Gutenberg books - has the source changed? ' +
+                '(--allow-drops writes it anyway)'
+        });
+    });
+    assert.equal(JSON.parse(readFileSync(output, 'utf-8')).books.length, many.books.length);
+    await withSite(newSite, async () => {
+        await buildCatalog({...options, 'books': 4, 'wikisource': 0, 'allowDrops': true});
+    });
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf-8')).books.map((book) => book.id), [frankensteinId, prideId, '98']);
 });
 
 

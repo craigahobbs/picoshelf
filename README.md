@@ -60,13 +60,13 @@ PicoShelf is a [javascript-build](https://github.com/craigahobbs/javascript-buil
 - `data/catalog.json` - the book catalog, each book with its narrator's voice and its genres (`make catalog`), and
   `data/covers/` - the Standard Ebooks books' covers (Standard Ebooks refuses other sites' cover requests)
 - `tools/` - the catalog builder (`catalog.js` - every Standard Ebooks book, Project Gutenberg's books balanced by
-  genre, and Wikisource's proofread books; `gutenbergrdf.js` reads Gutenberg's catalog and `quality.js` judges each text; everything it fetches is
-  cached under `cache/catalog/`), and the decisions a local Ollama decision model makes about each book
+  genre, and Wikisource's proofread books; `gutenbergrdf.js` reads Gutenberg's catalog and `quality.js` judges each
+  text; everything it fetches is cached under `cache/catalog/`), its live check (`checkcatalog.js`), and the decisions a local Ollama decision model makes about each book
   (`decide.js`): its narrator (`voicecast.js`; `voicelabels.json`, 132 hand-cast books, scores the decision models) and
   its genres (`genres.js`)
 - `package.json` - the PicoVox dependency (`picovox`) and the development dependencies
 - `Makefile` - javascript-build's targets (`make commit` - the tests, lint, documentation, and 100% coverage), and
-  `make app`, `make run`, and `make catalog`
+  `make app`, `make run`, `make catalog`, and `make check-catalog`
 
 ## The catalog and its narrators
 
@@ -82,7 +82,17 @@ catalog file (`rdf-files.tar.bz2`), without reference works, Standard Ebooks dup
 A rebuild keeps the catalog it replaces: its Gutenberg and Wikisource books stay, with their genres and narrators, while
 their sources still have them (a Gutenberg book that becomes a Standard Ebooks book gives way to it), and Gutenberg's
 candidates only fill the catalog's room - so a listener's books don't come and go between builds, and only new books
-need decisions. The build logs the books added and dropped. `--fresh` builds anew.
+need decisions. The kept books' details (titles, descriptions, covers) are their sources' current ones. The build logs
+the books added and dropped, and fails rather than drop more than a few of a source's books (25, or 5% of them) - a
+source that changed its pages is likelier than its books gone - unless `--allow-drops`. `--fresh` builds anew. On
+macOS, `make catalog` keeps the computer awake (`caffeinate`) - idle sleep would pause the build.
+
+`make check-catalog` (`node tools/checkcatalog.js`) checks the catalog against its sources, live: a sample of each
+source's books (`--count`, 8) read by the app's own source code, each request made with the app's origin (its response
+needing the CORS headers that let the app's page read it), and each cover requested as the app's page requests an
+image from another site. The builder's tests fake every site, so this is what finds a source's change - as when
+Standard Ebooks' downloads began to need a "thank you" page and its covers refused other sites. Run it after a build,
+and now and then.
 
 Wikisource's books are its proofread (or validated) works with a Wikipedia article (Wikidata's sitelink badges, 819 or
 so), not already in the catalog, of at least 10,000 words (`--wikisource` limits the candidates). They add works
