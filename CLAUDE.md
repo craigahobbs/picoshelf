@@ -21,21 +21,24 @@ Local Makefile overrides:
 
 Package-specific targets:
 
-- `make app` - the site, `build/app/`: `static/index.html`, `lib/`, `data/catalog.json`, PicoVox
+- `make app` - the site, `build/app/`: `static/index.html`, `lib/`, `data/catalog.json` and `data/covers/`, PicoVox
   (`node_modules/picovox/lib/` in `picovox/lib/`), the app's bare `picovox/...` imports rewritten to relative ones, and
   the service worker (`static/sw.js` - a classic script, linted, tested by `test/testServiceWorker.js` - with its
-  version and file list written in)
+  version and file list written in - not the covers)
 - `make run` - `make app`, then serve `build/app/` at http://localhost:8000/
 - `make icons` - render `static/icon.svg` into the PNG icons (`static/*.png`) with headless Chrome - after changing the icon
-- `make catalog` - rebuild `data/catalog.json` (`tools/catalog.js`; needs a local Ollama - a first build decides
-  every candidate's genre and every book's narrator, hours on the GPU; later builds decide only new books)
+- `make catalog` - rebuild `data/catalog.json` and `data/covers/` (`tools/catalog.js`; needs a local Ollama - a first
+  build decides every candidate's genre and every book's narrator, hours on the GPU). A rebuild is sticky: it keeps the
+  existing catalog's Gutenberg and Wikisource books and their decisions (so without `cache/` it still decides only new
+  books); `--fresh` builds anew
 
 ## Code
 
 - `lib/` - the app (browser ES modules): `app.js` (the UI - importing it has no side effects; `main(window, overrides)`
   starts it, as `static/index.html` does, and the tests pass fakes for its services in `overrides`), `engine.js` (playback), `worker.js` and `renderworker.js`
-  (the synthesis Web Workers), `store.js` and `bookcache.js` (browser storage), the book code (`catalog.js`, `zip.js`,
-  `epub.js`, `gutenberg.js`), and the book sources (`lib/sources/`). PicoVox is imported bare (`picovox/lib/...`), so
+  (the synthesis Web Workers), `store.js` and `bookcache.js` (browser storage), the book code (`catalog.js`, `xhtml.js`,
+  `gutenberg.js`), and the book sources (`lib/sources/` - `standardebooks.js`, `gutenberg.js`, `wikisource.js`,
+  `wikipedia.js`). The builder imports `lib/sources/wikisource.js` to measure Wikisource's works as the app reads them. PicoVox is imported bare (`picovox/lib/...`), so
   the code runs under Node's tests as is and `make app` makes the imports relative for the static site.
 - `tools/` - the catalog builder (Node). Its tests (`test/testTools*.js`) never reach the network or Ollama: they set
   `PICOSHELF_CACHE` (the cache directory) and `PICOSHELF_CATALOG` (the catalog `tools/decide.js` reads) to temporary

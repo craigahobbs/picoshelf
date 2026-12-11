@@ -1,7 +1,8 @@
 import {
-    cacheDir, fakeOllama, gutenbergFile, ollamaServer, rdfRecord, resetCache, runTool, tempDir, withSite, writeArchive, writeCache
+    cacheDir, fakeOllama, gutenbergFile, ollamaServer, rdfRecord, resetCache, runTool, tempDir, wikiSite, wikidataRow, wikisourceHtml,
+    withSite, wordsHtml, writeArchive, writeCache
 } from './toolsHelpers.js';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {Buffer} from 'node:buffer';
 import {strict as assert} from 'node:assert';
 import {gzipSync} from 'node:zlib';
@@ -58,14 +59,17 @@ function seItem(id, title, author, cover = null) {
 
 // A Standard Ebooks book page
 function seBookPage(id, options = {}) {
-    const {title = null, subtitle = null, authors = [], meta = {}, description = null, tags = [], downloads = ['.epub']} = options;
+    const {
+        title = null, subtitle = null, authors = [], meta = {}, description = null, tags = [], downloads = ['.epub'], readOnline = true
+    } = options;
     const slug = id.slice('/ebooks/'.length).replace(/\//g, '_');
     const authorsHTML = authors.map(
         (author) => `<p property="schema:author" typeof="schema:Person"><a><span property="schema:name">${author}</span></a></p>`
     ).join('');
     const hgroup = title === null ? '' : `<hgroup><h1 property="schema:name">${title}</h1>` +
         `${subtitle === null ? '' : `<p property="schema:alternativeHeadline">${subtitle}</p>`}${authorsHTML}</hgroup>`;
-    const downloadsHTML = downloads.map((suffix) => `<li><a href="${id}/downloads/${slug}${suffix}">Download</a></li>`).join('');
+    const downloadsHTML = downloads.map((suffix) => `<li><a href="${id}/downloads/${slug}${suffix}">Download</a></li>`).join('') +
+        (readOnline ? `<li><a href="${id}/text">Read online</a></li><li><a href="${id}/text/single-page">One page</a></li>` : '');
     return `<!DOCTYPE html><html><body><main><article typeof="schema:Book" about="${id}">${hgroup}` +
         `${Object.entries(meta).map(([name, content]) => `<meta property="schema:${name}" content="${content}">`).join('')}` +
         `<aside><ul class="tags">${tags.map((tag) => `<li><a href="/subjects/x">${tag}</a></li>`).join('')}</ul></aside>` +
@@ -95,8 +99,12 @@ const prideBook = {
     'cover': 'https://standardebooks.org/images/covers/pride.jpg',
     'rank': 1,
     'words': 122000,
-    'text': {'url': `${seURL}${prideId}/downloads/jane-austen_pride-and-prejudice.epub?source=download`, 'format': 'epub'}
+    'text': {'url': `${seURL}${prideId}/text/single-page`, 'format': 'xhtml'}
 };
+
+
+// Pride and Prejudice's cover, saved beside the catalog
+const prideCover = 'covers/standardebooks/jane-austen_pride-and-prejudice.jpg';
 
 
 test('standardEbook', () => {
@@ -119,18 +127,18 @@ test('standardEbook', () => {
         'cover': null,
         'rank': 0,
         'words': null,
-        'text': {'url': 'https://standardebooks.org/ebooks/a/b/downloads/a_b_advanced.epub?source=download', 'format': 'epub'}
+        'text': {'url': 'https://standardebooks.org/ebooks/a/b/text/single-page', 'format': 'xhtml'}
     });
 
     // The listing's details - no article, no description
-    const listed = book('<a href="/ebooks/a/b/downloads/a_b.epub">EPUB</a>');
+    const listed = book('<a href="/ebooks/a/b/text/single-page">One page</a>');
     assert.equal(listed.title, 'Listed');
     assert.equal(listed.author, 'Listed Author');
     assert.equal(listed.description, '');
 
-    // No EPUB download
-    assert.equal(book(seBookPage('/ebooks/a/b', {'downloads': ['.kepub.epub']})), null);
-    assert.equal(book(seBookPage('/ebooks/a/b', {'downloads': []})), null);
+    // No single-page text (its downloads aren't used)
+    assert.equal(book(seBookPage('/ebooks/a/b', {'readOnline': false})), null);
+    assert.equal(book(seBookPage('/ebooks/a/b', {'downloads': [], 'readOnline': false})), null);
 });
 
 
@@ -151,9 +159,9 @@ test('standardEbooks', async () => {
         [`${seURL}${prideId}`]: text(pridePage),
         [`${seURL}/ebooks/anonymous/beowulf/j-lesslie-hall`]: text(
             '<html><body><section property="schema:description"><p>An  epic.</p></section>' +
-            '<a href="/ebooks/anonymous/beowulf/j-lesslie-hall/downloads/beowulf.epub">EPUB</a></body></html>'
+            '<a href="/ebooks/anonymous/beowulf/j-lesslie-hall/text/single-page">One page</a></body></html>'
         ),
-        [`${seURL}/ebooks/x/no-epub`]: text(seBookPage('/ebooks/x/no-epub', {'downloads': []}))
+        [`${seURL}/ebooks/x/no-epub`]: text(seBookPage('/ebooks/x/no-epub', {'readOnline': false}))
     };
     let books;
     const {calls, output} = await withSite(site, async () => {
@@ -172,7 +180,7 @@ test('standardEbooks', async () => {
             'cover': null,
             'rank': 2,
             'words': null,
-            'text': {'url': `${seURL}/ebooks/anonymous/beowulf/j-lesslie-hall/downloads/beowulf.epub?source=download`, 'format': 'epub'}
+            'text': {'url': `${seURL}/ebooks/anonymous/beowulf/j-lesslie-hall/text/single-page`, 'format': 'xhtml'}
         }
     ]);
     assert.deepEqual(calls.map(([url]) => url), [
@@ -186,9 +194,9 @@ test('standardEbooks', async () => {
     assert.deepEqual(output, [
         'Standard Ebooks: listing page 1 - 2 books',
         'Standard Ebooks: listing page 2 - 4 books',
-        '  Standard Ebooks: /ebooks/x/missing - no book page or EPUB download',
-        '  Standard Ebooks: /ebooks/x/no-epub - no book page or EPUB download',
-        'Standard Ebooks: 2 books (2 without a book page or EPUB)'
+        '  Standard Ebooks: /ebooks/x/missing - no book page or single-page text',
+        '  Standard Ebooks: /ebooks/x/no-epub - no book page or single-page text',
+        'Standard Ebooks: 2 books (2 without a book page or single-page text)'
     ]);
     assert.equal(readFileSync(join(cacheDir, 'standardebooks', 'book_jane-austen_pride-and-prejudice.html'), 'utf-8'), pridePage);
     assert.ok(existsSync(join(cacheDir, 'standardebooks', 'book_x_missing.html.404')));
@@ -222,9 +230,9 @@ test('standardEbooks, listing ends', async () => {
         outputs.push([calls.length, output[0], output.at(-1)]);
     }
     assert.deepEqual(outputs, [
-        [3, 'Standard Ebooks: listing page 1 - 1 books', 'Standard Ebooks: 0 books (1 without a book page or EPUB)'],
-        [3, 'Standard Ebooks: listing page 1 - 1 books', 'Standard Ebooks: 0 books (1 without a book page or EPUB)'],
-        [2, 'Standard Ebooks: listing page 1 - 1 books', 'Standard Ebooks: 0 books (1 without a book page or EPUB)']
+        [3, 'Standard Ebooks: listing page 1 - 1 books', 'Standard Ebooks: 0 books (1 without a book page or single-page text)'],
+        [3, 'Standard Ebooks: listing page 1 - 1 books', 'Standard Ebooks: 0 books (1 without a book page or single-page text)'],
+        [2, 'Standard Ebooks: listing page 1 - 1 books', 'Standard Ebooks: 0 books (1 without a book page or single-page text)']
     ]);
 });
 
@@ -249,7 +257,7 @@ test('standardEbooks, many', async () => {
     assert.deepEqual(output, [
         'Standard Ebooks: listing page 1 - 100 books',
         'Standard Ebooks: 100 of 100 book pages',
-        'Standard Ebooks: 100 books (0 without a book page or EPUB)'
+        'Standard Ebooks: 100 books (0 without a book page or single-page text)'
     ]);
 
     // Cache-only
@@ -698,6 +706,7 @@ test('buildCatalog', async () => {
     const site = {
         [seListURL(1)]: text(seListing([seItem(prideId, 'Pride and Prejudice', 'Jane Austen', '/images/covers/pride.jpg')], null)),
         [`${seURL}${prideId}`]: text(pridePage),
+        [`${seURL}/images/covers/pride.jpg`]: text('cover'),
         [gutenbergCatalogURL]: () => new Response(readFileSync(archivePath)),
         [gitenbergListURL]: text(gitenbergList),
         [rawURL('Frankenstein_84', '84-0.txt')]: text(gutenbergFile()),
@@ -707,8 +716,8 @@ test('buildCatalog', async () => {
         'http://ollama.test/v1/systemone': (options) => ollama('/v1/systemone', JSON.parse(options.body))
     };
     const options = {
-        'books': 10, 'popular': 0, 'gutenberg': 10, 'standardebooks': Infinity, 'maxAge': 30, 'pageMaxAge': 365, 'cacheOnly': false, output,
-        'voiceModel': 'test:1b'
+        'books': 10, 'popular': 0, 'gutenberg': 10, 'standardebooks': Infinity, 'wikisource': 0, 'maxAge': 30, 'pageMaxAge': 365,
+        'cacheOnly': false, 'fresh': false, output, 'voiceModel': 'test:1b'
     };
     const {calls, output: lines} = await withSite(site, async () => {
         await buildCatalog(options);
@@ -716,14 +725,14 @@ test('buildCatalog', async () => {
     const catalog = JSON.parse(readFileSync(output, 'utf-8'));
     assert.equal(catalog.version, 1);
     assert.match(catalog.generated, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
-    assert.deepEqual(Object.keys(catalog.sources), ['standardebooks', 'gutenberg']);
+    assert.deepEqual(Object.keys(catalog.sources), ['standardebooks', 'gutenberg', 'wikisource']);
     assert.deepEqual(catalog.genres, genreNames());
     // The books ranked by their Gutenberg downloads - Frankenstein's 500, Pride and Prejudice's edition's 450, and A Tale
     // of Two Cities' 300
     const bookGenres = [genreKeys[1], genreKeys[0]];
     assert.deepEqual(catalog.books, [
         {...frankensteinBook, 'voice': 'helen', 'genres': bookGenres},
-        {...prideBook, 'rank': 2, 'voice': 'helen', 'genres': bookGenres},
+        {...prideBook, 'cover': prideCover, 'rank': 2, 'voice': 'helen', 'genres': bookGenres},
         {
             'source': 'gutenberg',
             'id': '98',
@@ -768,14 +777,163 @@ test('buildCatalog', async () => {
         'Gutenberg: 0 popular books (of the top 0 candidates)',
         '  biography: 3 books of 40 - 1 Standard Ebooks, 2 Gutenberg of 3 tried (1 too short)'
     ]);
-    assert.match(lines.at(-1), /catalog\.json: 1 Standard Ebooks and 2 Gutenberg books, \d+ bytes$/);
+    assert.match(lines.at(-1), /catalog\.json: 1 Standard Ebooks, 2 Gutenberg, and 0 Wikisource books, \d+ bytes$/);
+    assert.equal(readFileSync(join(tempDir, 'out', prideCover), 'utf-8'), 'cover');
 
-    // No Gutenberg books - the decisions cached
-    const {calls: noGutenbergCalls} = await withSite(site, async () => {
+    // No Gutenberg books - the catalog's other books kept with their decisions (nothing decided or fetched)
+    const {calls: noGutenbergCalls, output: noGutenbergLines} = await withSite(site, async () => {
         await buildCatalog({...options, 'gutenberg': 0});
     });
     assert.deepEqual(JSON.parse(readFileSync(output, 'utf-8')).books.map((book) => book.id), [prideId]);
-    assert.deepEqual(noGutenbergCalls.map(([url]) => url), ['http://ollama.test/api/show', 'http://ollama.test/api/show']);
+    assert.deepEqual(noGutenbergCalls.map(([url]) => url), []);
+    assert.deepEqual(noGutenbergLines.filter((line) => line.startsWith('Catalog')), [
+        'Catalog: 0 books added', 'Catalog: 2 books dropped - 2 Project Gutenberg'
+    ]);
+
+    // Anew - the decisions cached
+    const {calls: freshCalls} = await withSite(site, async () => {
+        await buildCatalog({...options, 'gutenberg': 0, 'fresh': true});
+    });
+    assert.deepEqual(freshCalls.map(([url]) => url), ['http://ollama.test/api/show', 'http://ollama.test/api/show']);
+});
+
+
+// The catalog's Wikisource candidates - Red Harvest (a book), Frankenstein (the Gutenberg book's work), and a short story
+const wikisourceRows = [
+    wikidataRow('Red Harvest (1929)', 'Q1', {
+        'wikipedia': 'Red Harvest', 'date': '1929-02-01T00:00:00Z', 'authors': 'Dashiell Hammett', 'genres': 'detective fiction',
+        'images': ['Red Harvest.jpg']
+    }),
+    wikidataRow('Frankenstein (1818)', 'Q2', {'wikipedia': 'Frankenstein', 'authors': 'Mary Shelley'}),
+    wikidataRow('A Short Story', 'Q3', {'authors': 'Someone'})
+];
+const wikisourcePages = {
+    'Red Harvest (1929)': wikisourceHtml(
+        '<p><a href="/wiki/Red_Harvest_(1929)/Chapter_1">One</a> <a href="/wiki/Red_Harvest_(1929)/Chapter_2">Two</a></p>',
+        'Red Harvest', 'Dashiell Hammett'
+    ),
+    'Red Harvest (1929)/Chapter 1': wikisourceHtml(wordsHtml(6000)),
+    'Red Harvest (1929)/Chapter 2': wikisourceHtml(wordsHtml(6000)),
+    'A Short Story': wikisourceHtml(wordsHtml(3000), 'A Short Story', 'Someone')
+};
+const wikipediaArticles = {
+    'Frankenstein': {'views': 1000, 'extract': 'Frankenstein is a novel.'},
+    'Red Harvest': {'views': 900, 'extract': 'Red Harvest is a 1929 novel by Dashiell Hammett.'}
+};
+const redHarvestBook = {
+    'source': 'wikisource',
+    'id': 'Red Harvest (1929)',
+    'title': 'Red Harvest',
+    'author': 'Dashiell Hammett',
+    'description': 'Red Harvest is a 1929 novel by Dashiell Hammett.',
+    'subjects': ['Detective fiction'],
+    'language': 'en',
+    'cover': 'https://commons.wikimedia.org/wiki/Special:FilePath/Red_Harvest.jpg?width=330',
+    'wikipedia': 'Red Harvest',
+    'words': 12000,
+    'text': {'url': 'https://en.wikisource.org/wiki/Red_Harvest_(1929)', 'format': 'wikisource'}
+};
+
+
+test('buildCatalog, sticky, with Wikisource', async () => {
+    resetCache();
+    const archivePath = join(tempDir, 'buildCatalogSticky', 'rdf-files.tar.bz2');
+    writeArchive(archivePath, catalogRecords);
+    const output = join(tempDir, 'sticky', 'catalog.json');
+    const frankensteinId = '/ebooks/mary-shelley/frankenstein';
+    const baseSite = {
+        [seListURL(1)]: text(seListing([seItem(prideId, 'Pride and Prejudice', 'Jane Austen')], null)),
+        [`${seURL}${prideId}`]: text(pridePage),
+        [gutenbergCatalogURL]: () => new Response(readFileSync(archivePath)),
+        [gitenbergListURL]: text(gitenbergList),
+        [rawURL('Frankenstein_84', '84-0.txt')]: text(gutenbergFile()),
+        [rawURL('Moby-Dick_2701', '2701-0.txt')]: text('A short text.'),
+        [rawURL('A-Tale-of-Two-Cities_98', '98.txt')]: text(Buffer.from(gutenbergFile('Café crème.'), 'latin1')),
+        'http://ollama.test/api/show': (request) => ollama('/api/show', JSON.parse(request.body)),
+        'http://ollama.test/v1/systemone': (request) => ollama('/v1/systemone', JSON.parse(request.body))
+    };
+    const site = wikiSite({'site': baseSite, 'rows': wikisourceRows, 'pages': wikisourcePages, 'articles': wikipediaArticles});
+    const options = {
+        'books': 10, 'popular': 0, 'gutenberg': 10, 'standardebooks': Infinity, 'wikisource': Infinity, 'maxAge': 30, 'pageMaxAge': 365,
+        'cacheOnly': false, 'fresh': false, output, 'voiceModel': 'test:1b'
+    };
+    const {output: lines} = await withSite(site, async () => {
+        await buildCatalog(options);
+    });
+    const bookGenres = [genreKeys[1], genreKeys[0]];
+    // (Red Harvest's downloads estimated from Frankenstein's - the nearest views - 500)
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf-8')).books.map((book) => [book.id, book.rank]), [
+        ['84', 1], ['Red Harvest (1929)', 2], [prideId, 3], ['98', 4]
+    ]);
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf-8')).books[1], {
+        ...redHarvestBook, 'rank': 2, 'voice': 'helen', 'genres': bookGenres
+    });
+    assert.deepEqual(lines.filter((line) => line.startsWith('Wikisource')), [
+        'Wikisource: 3 candidates (proofread editions of works with a Wikipedia article)',
+        'Wikisource: 2 new candidates (1 kept or in the catalog)',
+        'Wikisource: 1 new books, 0 kept (1 not a book)'
+    ]);
+    assert.match(lines.at(-1), /catalog\.json: 1 Standard Ebooks, 2 Gutenberg, and 1 Wikisource books, \d+ bytes$/);
+
+    // Rebuilt without the cache - a new Standard Ebooks book, Frankenstein, replaces its Gutenberg edition; the other
+    // books kept with their decisions (only Frankenstein's decided), Gutenberg's not chosen again (the catalog's full)
+    resetCache();
+    const newSite = wikiSite({
+        'site': {
+            ...baseSite,
+            [seListURL(1)]: text(seListing([
+                seItem(prideId, 'Pride and Prejudice', 'Jane Austen'), seItem(frankensteinId, 'Frankenstein', 'Mary Shelley')
+            ], null)),
+            [`${seURL}${frankensteinId}`]: text(seBookPage(frankensteinId, {
+                'title': 'Frankenstein', 'authors': ['Mary Shelley'], 'meta': {'abstract': 'A monster.', 'wordCount': '75000'}
+            }))
+        },
+        'rows': wikisourceRows, 'pages': wikisourcePages, 'articles': wikipediaArticles
+    });
+    const {calls, output: newLines} = await withSite(newSite, async () => {
+        await buildCatalog({...options, 'books': 3});
+    });
+    const catalog = JSON.parse(readFileSync(output, 'utf-8'));
+    // (the Standard Ebooks Frankenstein has its Gutenberg edition's downloads)
+    assert.deepEqual(catalog.books.map((book) => [book.id, book.rank]), [
+        [frankensteinId, 1], [prideId, 2], ['98', 3], ['Red Harvest (1929)', 4]
+    ]);
+    assert.deepEqual(catalog.books[3], {...redHarvestBook, 'rank': 4, 'voice': 'helen', 'genres': bookGenres});
+    const systemone = calls.filter(([url]) => url === 'http://ollama.test/v1/systemone').map(([, request]) => JSON.parse(request.body));
+    assert.deepEqual(systemone.map((request) => [request.state.title, Object.keys(request.questions)]), [
+        ['Frankenstein', ['genre']], ['Frankenstein', ['voice']]
+    ]);
+    assert.equal(calls.some(([url]) => url.includes('/GITenberg/')), false);
+    assert.deepEqual(newLines.filter((line) => /^(?:Catalog|Wikisource| {2}\S)/.test(line)), [
+        'Wikisource: 3 candidates (proofread editions of works with a Wikipedia article)',
+        'Wikisource: 1 new candidates (2 kept or in the catalog)',
+        'Wikisource: 0 new books, 1 kept (1 not a book)',
+        'Catalog: 1 books added - 1 Standard Ebooks',
+        '  Frankenstein (Mary Shelley) - Standard Ebooks',
+        'Catalog: 1 books dropped - 1 Project Gutenberg',
+        '  Frankenstein (Mary Wollstonecraft Shelley) - Project Gutenberg'
+    ]);
+
+    // The sources unreadable (cache-only, nothing cached) - the Gutenberg and Wikisource books kept (their downloads
+    // unknown), with their decisions; Standard Ebooks' books are its listing's
+    resetCache();
+    const {calls: unreadCalls} = await withSite({}, async () => {
+        await buildCatalog({...options, 'cacheOnly': true});
+    });
+    assert.equal(unreadCalls.length, 0);
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf-8')).books.map((book) => [book.id, book.genres]), [
+        ['98', bookGenres], ['Red Harvest (1929)', bookGenres]
+    ]);
+    writeFileSync(output, JSON.stringify(catalog));
+
+    // A Gutenberg book chosen to fill the catalog - with the kept books counted in its genre
+    const {output: fillLines} = await withSite(newSite, async () => {
+        await buildCatalog({...options, 'books': 4, 'wikisource': 0});
+    });
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf-8')).books.map((book) => book.id), [frankensteinId, prideId, '98']);
+    assert.deepEqual(fillLines.filter((line) => line.startsWith('  biography')), [
+        '  biography: 3 books of 40 - 2 Standard Ebooks, 1 kept, 0 Gutenberg of 1 tried (1 too short)'
+    ]);
 });
 
 
@@ -817,14 +975,15 @@ test('catalog.js, command line', async () => {
     const lines = result.stdout.trimEnd().split('\n').map((line) => line.replace(/^\[\d+:\d\d\] /, ''));
     assert.deepEqual(lines.filter((line) => /^(?:Standard Ebooks|Gutenberg| {2}biography)/.test(line)), [
         'Standard Ebooks: listing page 1 - 1 books',
-        'Standard Ebooks: 1 books (0 without a book page or EPUB)',
+        'Standard Ebooks: 1 books (0 without a book page or single-page text)',
         'Gutenberg: 4 English texts in its catalog',
         'Gutenberg: 3 candidates (0 not in GITenberg, 1 Standard Ebooks duplicates, 0 duplicate editions, 0 reference works)',
+        'Standard Ebooks: 0 covers (1 without one)',
         // (the default 1,000 popular - the three candidates, the catalog's room for four)
         'Gutenberg: 1 popular books (of the top 3 candidates)',
         '  biography: 2 books of 40 - 1 Standard Ebooks, 1 Gutenberg of 3 tried (1 too short, 1 not downloaded)'
     ]);
-    assert.match(lines.at(-1), /catalog\.json: 1 Standard Ebooks and 1 Gutenberg books, \d+ bytes$/);
+    assert.match(lines.at(-1), /catalog\.json: 1 Standard Ebooks, 1 Gutenberg, and 0 Wikisource books, \d+ bytes$/);
     const catalog = JSON.parse(readFileSync(output, 'utf-8'));
     assert.deepEqual(catalog.books.map((book) => [book.id, book.title, book.author, book.rank, book.words, book.voice]), [
         ['84', 'Frankenstein', 'Mary Wollstonecraft Shelley', 1, 740, 'helen'],

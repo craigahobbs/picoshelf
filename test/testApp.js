@@ -46,6 +46,14 @@ const testCatalog = {
     ]
 };
 
+// The catalog's URL; and the test catalog with a Wikisource book (its cover in the site), and its cover's URL
+const catalogUrl = new URL('../data/catalog.json', new URL('../lib/app.js', import.meta.url));
+const wikisourceCatalog = {...testCatalog, 'books': [...testCatalog.books, {
+    'source': 'wikisource', 'id': 'Red Harvest (1929)', 'title': 'Red Harvest', 'author': 'Dashiell Hammett',
+    'cover': 'covers/wikisource/red-harvest.jpg', 'rank': 40, 'genres': ['fiction']
+}]};
+const redHarvestCover = new URL('covers/wikisource/red-harvest.jpg', catalogUrl).href;
+
 
 // A book's text - 1000 characters, before its first section (0-99), then three sections
 const testText = 'x'.repeat(1000);
@@ -269,7 +277,7 @@ function startApp({
                 app.engine = this;
             }
         },
-        'sources': ['standardebooks', 'gutenberg', 'wikipedia'].map((id) => ({
+        'sources': ['standardebooks', 'gutenberg', 'wikisource', 'wikipedia'].map((id) => ({
             id,
             'load': (entry, onProgress) => {
                 app.loads.push(entry);
@@ -392,7 +400,7 @@ test('main, library at startup', async () => {
     assert.equal(element('miniPlayer').hidden, true);
     assert.equal(app.text('resultsStatus'), 'Loading the catalog...');
     assert.equal(app.text('sourceNote'), '');
-    assert.deepEqual(app.fetches, [new URL('../data/catalog.json', new URL('../lib/app.js', import.meta.url)).href]);
+    assert.deepEqual(app.fetches, [catalogUrl.href]);
     assert.deepEqual(app.saved, {
         'current': null, 'view': 'library', 'books': {}, 'bookmarks': {}, 'scope': 'library', 'libraryView': 'all'
     });
@@ -1558,6 +1566,17 @@ test('main, links at startup', async () => {
     assert.equal(app.window.location.hash, '#book=wp.Moby-Dick');
     app.close();
 
+    // A Wikisource work - its title as Wikisource's links write it
+    app = startApp({'url': `${appUrl}#book=ws.Red_Harvest_(1929)`, 'catalog': wikisourceCatalog});
+    await settle();
+    assert.deepEqual(app.loads.map((entry) => [entry.source, entry.id, entry.cover]), [
+        ['wikisource', 'Red Harvest (1929)', redHarvestCover]
+    ]);
+    assert.equal(app.text('bookTitle'), 'Red Harvest');
+    app.tick();
+    assert.equal(app.window.location.hash, '#book=ws.Red_Harvest_(1929)');
+    app.close();
+
     // A book not in the catalog - the library
     app = startApp({'url': `${appUrl}#book=pg999`});
     await settle();
@@ -1875,6 +1894,75 @@ test('main, a book no longer in the catalog', async () => {
     }});
     await settle();
     assert.equal(app2.text('playerStatus'), 'This book is no longer in the catalog. Press play to try again.');
+    app2.close();
+
+    // A source no longer offered, its text kept
+    const app3 = startApp({'saved': {
+        'current': 'oldsource:1', 'view': 'player',
+        'books': {'oldsource:1': {'source': 'oldsource', 'id': '1', 'title': 'Old', 'author': 'A', 'char': 0, 'text': {'url': 'x'}}}
+    }});
+    await settle();
+    assert.equal(app3.text('playerStatus'), 'This book is no longer in the catalog. Press play to try again.');
+    app3.close();
+});
+
+
+test('main, a book no longer in the catalog, its text kept', async () => {
+    // A catalog book opened - where its text is kept with the listener's book
+    const app = startApp();
+    await settle();
+    app.click(app.element('results').querySelector('.book-row .book-open'));
+    await settle();
+    assert.deepEqual(app.saved.books[prideKey].text, undefined);
+    app.close();
+    const catalog = structuredClone(testCatalog);
+    catalog.books[0].text = {'url': 'https://standardebooks.org/ebooks/jane-austen/text/single-page', 'format': 'xhtml'};
+    const app2 = startApp({catalog});
+    await settle();
+    app2.click(app2.element('results').querySelector('.book-row .book-open'));
+    await settle();
+    assert.deepEqual(app2.saved.books[prideKey].text, catalog.books[0].text);
+
+    // A later catalog without it - the book opens from where its text was
+    const app3 = startApp({'saved': app2.saved, 'catalog': {...testCatalog, 'books': testCatalog.books.slice(1)}});
+    app2.close();
+    await settle();
+    assert.deepEqual(app3.loads, [{
+        'source': 'standardebooks', 'id': '/ebooks/jane-austen/pride-and-prejudice', 'title': 'Pride and Prejudice',
+        'author': 'Jane Austen', 'text': catalog.books[0].text
+    }]);
+    assert.equal(app3.text('playerStatus'), '');
+    app3.close();
+});
+
+
+test('main, covers from the catalog', async () => {
+    // A cover in the site - its URL relative to the catalog; the listener's books' covers the catalog's (a Standard Ebooks
+    // cover moved to the site, and one removed)
+    const catalog = structuredClone(wikisourceCatalog);
+    catalog.books[0].cover = 'covers/standardebooks/pride.jpg';
+    const saved = savedWithBook('library');
+    saved.books[frankensteinKey] = {
+        'source': 'standardebooks', 'id': '/ebooks/mary-shelley/frankenstein', 'title': 'Frankenstein', 'author': 'Mary Shelley',
+        'cover': 'https://standardebooks.org/images/covers/frankenstein.jpg', 'char': 0, 'updated': 1
+    };
+    saved.books.unknown = {'source': 'gutenberg', 'id': '999', 'title': 'Gone', 'author': '', 'cover': 'https://example.com/gone.jpg'};
+    const app = startApp({catalog, saved, 'cached': cachedPride});
+    await settle();
+    const prideCover = new URL('covers/standardebooks/pride.jpg', catalogUrl).href;
+    assert.equal(app.saved.books[prideKey].cover, prideCover);
+    assert.equal(app.saved.books[frankensteinKey].cover, null);
+    assert.equal(app.saved.books.unknown.cover, 'https://example.com/gone.jpg');
+    app.search('red harvest');
+    app.runTimeouts();
+    assert.deepEqual(app.rows(), ['Red Harvest']);
+    assert.deepEqual([...app.element('results').querySelectorAll('.book-row img')].map((image) => image.src), [redHarvestCover]);
+    app.close();
+
+    // Unchanged
+    const app2 = startApp({'saved': savedWithBook('library')});
+    await settle();
+    assert.equal(app2.saved.books[prideKey].cover, 'https://example.com/pride.jpg');
     app2.close();
 });
 
@@ -2259,6 +2347,7 @@ test('main, about sheet', async () => {
     assert.deepEqual(links.map((link) => [link.textContent, link.href, link.target]), [
         ['Standard Ebooks', 'https://standardebooks.org/', '_blank'],
         ['Project Gutenberg', 'https://www.gutenberg.org/', '_blank'],
+        ['Wikisource', 'https://en.wikisource.org/', '_blank'],
         ['Wikipedia', 'https://en.wikipedia.org/', '_blank'],
         ['PicoVox', 'https://github.com/craigahobbs/picovox#readme', '_blank'],
         ['PicoShelf on GitHub', 'https://github.com/craigahobbs/picoshelf#readme', '_blank']
@@ -2273,7 +2362,9 @@ test('main, about sheet', async () => {
 // several authors, a book without words, description, cover, genres, or subjects, and books of listening times
 const detailsCatalog = {
     'version': 1,
-    'sources': {'standardebooks': {'name': 'Standard Ebooks'}, 'gutenberg': {'name': 'Project Gutenberg'}},
+    'sources': {
+        'standardebooks': {'name': 'Standard Ebooks'}, 'gutenberg': {'name': 'Project Gutenberg'}, 'wikisource': {'name': 'Wikisource'}
+    },
     'genres': {
         'biography': 'Biography & Memoir', 'horror': 'Horror & Ghost Stories', 'poetry': 'Poetry', 'politics': 'Politics & Society',
         'scifi': 'Science Fiction'
@@ -2299,6 +2390,10 @@ const detailsCatalog = {
             'cover': null, 'rank': 4, 'words': 14, 'genres': ['politics', 'pamphlets']
         },
         {'source': 'standardebooks', 'id': '/ebooks/some-writer/bare', 'title': 'Bare', 'author': 'Some Writer', 'cover': null, 'rank': 5},
+        {
+            'source': 'wikisource', 'id': 'Red Harvest (1929)', 'title': 'Red Harvest', 'author': 'Dashiell Hammett', 'cover': null,
+            'rank': 6, 'words': 62000, 'genres': ['mystery']
+        },
         ...[5600, 5530, 1330, 8120, 8400, 12600, 16800, 24500, 1215698].map((words, ix) => ({
             'source': 'gutenberg', 'id': String(2000 + ix), 'title': `Time ${words}`, 'author': 'Anonymous', 'cover': null,
             'rank': 10 + ix, words
@@ -2435,6 +2530,11 @@ test('main, book details sheet', async () => {
         'subjects': null,
         'link': ['Standard Ebooks', 'https://standardebooks.org/ebooks/some-writer/bare', '_blank', 'noopener']
     });
+
+    // A Wikisource book - its page, as Wikisource's links write its title
+    assert.deepEqual(
+        details('Red Harvest').link, ['Wikisource', 'https://en.wikisource.org/wiki/Red_Harvest_(1929)', '_blank', 'noopener']
+    );
 
     // The listening times - at 14 characters a second, 6 a word (140 words a minute): to the minute under 10 minutes, to
     // 5 minutes under an hour, to the half hour under 3 hours, else to the hour; an "Anonymous" author has no More by

@@ -2,14 +2,14 @@
 
 **Classic books, read aloud. Right in your browser.**
 
-PicoShelf is an audiobook player for public-domain books (Project Gutenberg and Standard Ebooks) and Wikipedia's
-articles. Each book is fetched
+PicoShelf is an audiobook player for public-domain books (Standard Ebooks, Project Gutenberg, and Wikisource) and
+Wikipedia's articles. Each book is fetched
 from its source and read aloud by [PicoVox](https://github.com/craigahobbs/picovox)
 ([npm](https://www.npmjs.com/package/picovox)) - realistic speech synthesis in pure JavaScript, under 1 MB - synthesized
 on your device, in a Web Worker. No server, no recorded speech, no runtime dependencies beyond PicoVox.
 
 It is a static site, published with GitHub Pages: `make app` builds it into `build/app/` (`index.html`, the app, the
-catalog, and PicoVox), and `make gh-pages` publishes it.
+catalog and its Standard Ebooks covers, and PicoVox), and `make gh-pages` publishes it.
 
 ## Links
 
@@ -18,8 +18,9 @@ copy it from the address bar. The link's hash parameters (key=value pairs joined
 [MarkdownUp](https://github.com/craigahobbs/markdown-up)'s) name the book and, optionally, the section and the place:
 
 - `book` - the book's id, stable across catalog builds: `pg` and its Project Gutenberg ebook number (`pg1342`),
-  `se.` and its Standard Ebooks path with dots for slashes (`se.jane-austen.pride-and-prejudice`), or `wp.` and a
-  Wikipedia article's title as Wikipedia's links write it (`wp.Moby-Dick`, `wp.Herman_Melville`)
+  `se.` and its Standard Ebooks path with dots for slashes (`se.jane-austen.pride-and-prejudice`), `ws.` and a
+  Wikisource work's title as Wikisource's links write it (`ws.Red_Harvest_(1929)`), or `wp.` and a Wikipedia article's
+  title (`wp.Moby-Dick`, `wp.Herman_Melville`)
 - `section` - the section's number in the book's contents (its sections and subsections in order, from 1)
 - `char` - a place in the book - its character offset in the book's text (the share sheet's "This place" - the
   listener's sentence); the link opens there, not at the listener's place
@@ -48,15 +49,18 @@ PicoShelf is a [javascript-build](https://github.com/craigahobbs/javascript-buil
 - `lib/` - the app: `app.js` (the library and the player), `engine.js` (playback), `worker.js` and `renderworker.js`
   (the synthesis worker runs the voice network and its render worker the synthesizer, at once on two cores),
   `store.js` and `bookcache.js` (the listener's places and the downloaded books, in browser storage), the catalog and
-  book-format code (`catalog.js` - catalog search; `gutenberg.js` - Gutenberg text cleanup; `epub.js`, `zip.js` - EPUB
-  and ZIP reading), and the book sources (`lib/sources/` - Project Gutenberg, Standard Ebooks, and the Wikipedia shelf,
+  book-format code (`catalog.js` - catalog search; `gutenberg.js` - Gutenberg text cleanup; `xhtml.js` - a book's
+  XHTML read as text and chapters), and the book sources (`lib/sources/` - Standard Ebooks (each book's single-page
+  text), Project Gutenberg, Wikisource (a work's page and its subpages, from Wikisource's CORS-enabled API), and the
+  Wikipedia shelf,
   `wikipedia.js` - live, from Wikipedia's CORS-enabled APIs: today's featured and most-read articles, search, and an
   article's plain text, its sections the chapters, read by default by Michael - of the best-measured voices on
   encyclopedia prose; CC BY-SA, credited on each article)
 - `test/` - the unit tests of the app and the tools (`node --test`, with jsdom for the browser; 100% coverage)
-- `data/catalog.json` - the book catalog, each book with its narrator's voice and its genres (`make catalog`)
-- `tools/` - the catalog builder (`catalog.js` - every Standard Ebooks book and Project Gutenberg's books balanced by
-  genre; `gutenbergrdf.js` reads Gutenberg's catalog and `quality.js` judges each text; everything it fetches is
+- `data/catalog.json` - the book catalog, each book with its narrator's voice and its genres (`make catalog`), and
+  `data/covers/` - the Standard Ebooks books' covers (Standard Ebooks refuses other sites' cover requests)
+- `tools/` - the catalog builder (`catalog.js` - every Standard Ebooks book, Project Gutenberg's books balanced by
+  genre, and Wikisource's proofread books; `gutenbergrdf.js` reads Gutenberg's catalog and `quality.js` judges each text; everything it fetches is
   cached under `cache/catalog/`), and the decisions a local Ollama decision model makes about each book
   (`decide.js`): its narrator (`voicecast.js`; `voicelabels.json`, 132 hand-cast books, scores the decision models) and
   its genres (`genres.js`)
@@ -67,12 +71,27 @@ PicoShelf is a [javascript-build](https://github.com/craigahobbs/javascript-buil
 ## The catalog and its narrators
 
 `make catalog` rebuilds `data/catalog.json` (`node tools/catalog.js`; `--cache-only` builds from the cache alone) - a
-catalog of 5,000 books (`--books`): every Standard Ebooks book, and Project Gutenberg's books chosen by genre. Each
+catalog of 5,000 books (`--books`): every Standard Ebooks book, Project Gutenberg's books chosen by genre, and
+Wikisource's books. Each
 genre gets a share of the catalog by the square root of its popularity (its Gutenberg candidates' downloads) and at
 least 40 books, filled with its most-downloaded books - so popular genres get more books, and small ones aren't
 starved. The candidates are the 16,000 most-downloaded English Gutenberg books (`--gutenberg`) in the GITenberg mirror
 (the app reads Gutenberg's texts there - gutenberg.org doesn't allow browsers to fetch them), from Gutenberg's own
 catalog file (`rdf-files.tar.bz2`), without reference works, Standard Ebooks duplicates, or less popular editions.
+
+A rebuild keeps the catalog it replaces: its Gutenberg and Wikisource books stay, with their genres and narrators, while
+their sources still have them (a Gutenberg book that becomes a Standard Ebooks book gives way to it), and Gutenberg's
+candidates only fill the catalog's room - so a listener's books don't come and go between builds, and only new books
+need decisions. The build logs the books added and dropped. `--fresh` builds anew.
+
+Wikisource's books are its proofread (or validated) works with a Wikipedia article (Wikidata's sitelink badges, 819 or
+so), not already in the catalog, of at least 10,000 words (`--wikisource` limits the candidates). They add works
+Gutenberg lacks, like those of 1929 and 1930. Each is ranked with the other books by an estimate of its Gutenberg
+downloads - those of the Gutenberg books whose Wikipedia articles' page views are nearest its own - and described by its
+article's introduction.
+
+The Standard Ebooks books' covers are saved in `data/covers/standardebooks/`, as Standard Ebooks refuses their requests
+from other sites.
 
 Each chosen text must read well aloud (`tools/quality.js`, measured on the text as the app prepares it): not under 500
 or over 500,000 words, and not dense with bracketed notes, stray markup, numbers inside words, mangled characters, or
@@ -84,7 +103,7 @@ Each book's default narrator is cast by a local [Ollama](https://ollama.com) dec
 `kev:9b-nvfp4` (`ollama pull kev:9b-nvfp4`, with Ollama running): it answers a choice of the ten designed voices, each
 with casting notes fitted to how PicoVox 2.0 speaks it, about the book's title, author, subjects, and description - Pride
 and Prejudice gets Helen, a low, grounded voice, and Moby Dick gets Robert, a deep, grave one. The casts are cached by model,
-casting notes, and book, so a rebuild casts only new or changed books. `node tools/voicecast.js --eval --model <model>` scores a decision model on the
+casting notes, and book, and a rebuild keeps the catalog's casts, so it casts only new books. `node tools/voicecast.js --eval --model <model>` scores a decision model on the
 hand-cast books; `--book <title>` shows a book's cast. A listener's voice and speed for a book override its defaults
 (the cast voice, at 1×), and the Narrator sheet resets them.
 
@@ -112,7 +131,8 @@ latest 1.6 release) and rebuild (`make clean app`).
 
 ## Offline
 
-A service worker (`static/sw.js`) caches the site - the app, PicoVox and its models, and the catalog - so PicoShelf
+A service worker (`static/sw.js`) caches the site - the app, PicoVox and its models, and the catalog (its covers as
+they're shown) - so PicoShelf
 opens without a connection after one visit online, and the books you've opened (kept in the browser's IndexedDB) play
 offline. It answers from the network when it can, so a new version is used at once; `make app` writes its version (a
 hash of the site's files) and its file list.

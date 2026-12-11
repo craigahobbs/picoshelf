@@ -44,9 +44,10 @@ help:
 	@echo '            [app|catalog|run]'
 
 
-# The site, build/app/ - index.html and its icons and manifest (static/), the app (lib/), the catalog (data/), PicoVox
-# (the npm package's lib/, in picovox/lib/), and the service worker (sw.js - the site offline). A static site can't resolve bare imports, so the
-# app's picovox imports are made relative.
+# The site, build/app/ - index.html and its icons and manifest (static/), the app (lib/), the catalog and its Standard
+# Ebooks covers (data/ - Standard Ebooks refuses other sites' cover requests), PicoVox (the npm package's lib/, in
+# picovox/lib/), and the service worker (sw.js - the site offline). A static site can't resolve bare imports, so the app's
+# picovox imports are made relative.
 .PHONY: app
 commit: app
 app: build/npm.build
@@ -55,6 +56,7 @@ app: build/npm.build
 	cp static/index.html static/icon.svg static/*.png static/manifest.webmanifest build/app/
 	cp -R lib build/app/
 	cp data/catalog.json build/app/data/
+	if [ -d data/covers ]; then cp -R data/covers build/app/data/; fi
 	cp -R node_modules/picovox/lib node_modules/picovox/package.json node_modules/picovox/LICENSE build/app/picovox/
 	for FILE in `find build/app/lib -name '*.js'`; do \
 		PREFIX=`dirname $$FILE | sed -E -e 's#^build/app/##' -e 's#[^/]+#..#g'`; \
@@ -64,12 +66,13 @@ app: build/npm.build
 	$(NODE_SHELL) node --input-type=module -e "$$SERVICE_WORKER_SCRIPT"
 
 
-# The service worker's version (a hash of the site's files) and files (the index as "./")
+# The service worker's version (a hash of the site's files) and files (the index as "./") - not the covers (data/covers/,
+# hundreds of images - cached as they're shown)
 define SERVICE_WORKER_SCRIPT
 import {readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const files = readdirSync('build/app', {'recursive': true}).
-    filter((file) => file !== 'sw.js' && statSync(`build/app/$${file}`).isFile()).sort();
+    filter((file) => file !== 'sw.js' && !file.startsWith('data/covers/') && statSync(`build/app/$${file}`).isFile()).sort();
 const hash = createHash('sha256');
 for (const file of files) {
     hash.update(file).update(readFileSync(`build/app/$${file}`));

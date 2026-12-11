@@ -28,9 +28,11 @@ test('parseArgs, defaults', () => {
     assert.equal(options.popular, 1000);
     assert.equal(options.gutenberg, 16000);
     assert.equal(options.standardebooks, Infinity);
+    assert.equal(options.wikisource, Infinity);
     assert.equal(options.maxAge, 30);
     assert.equal(options.pageMaxAge, 365);
     assert.equal(options.cacheOnly, false);
+    assert.equal(options.fresh, false);
     assert.equal(options.voiceModel, 'kev:9b-nvfp4');
     assert.match(options.output, /data[/\\]catalog\.json$/);
 });
@@ -39,12 +41,12 @@ test('parseArgs, defaults', () => {
 test('parseArgs, arguments', () => {
     assert.deepEqual(
         parseArgs([
-            '--books', '100', '--popular', '20', '--gutenberg', '10', '--standardebooks', '5', '--max-age', '0', '--page-max-age', '7',
-            '--cache-only', '--voice-model', 'test:1b', '-o', 'out.json'
+            '--books', '100', '--popular', '20', '--gutenberg', '10', '--standardebooks', '5', '--wikisource', '3', '--max-age', '0',
+            '--page-max-age', '7', '--cache-only', '--fresh', '--voice-model', 'test:1b', '-o', 'out.json'
         ]),
         {
-            'books': 100, 'popular': 20, 'gutenberg': 10, 'standardebooks': 5, 'maxAge': 0, 'pageMaxAge': 7, 'cacheOnly': true,
-            'output': 'out.json', 'voiceModel': 'test:1b'
+            'books': 100, 'popular': 20, 'gutenberg': 10, 'standardebooks': 5, 'wikisource': 3, 'maxAge': 0, 'pageMaxAge': 7,
+            'cacheOnly': true, 'fresh': true, 'output': 'out.json', 'voiceModel': 'test:1b'
         }
     );
 });
@@ -56,6 +58,7 @@ test('parseArgs, errors', () => {
     assert.throws(() => parseArgs(['--popular', '-5']), {'message': 'Invalid popular "-5"'});
     assert.throws(() => parseArgs(['--gutenberg', 'many']), {'message': 'Invalid gutenberg "NaN"'});
     assert.throws(() => parseArgs(['--standardebooks', '-1']), {'message': 'Invalid standardebooks "-1"'});
+    assert.throws(() => parseArgs(['--wikisource', 'x']), {'message': 'Invalid wikisource "NaN"'});
     assert.throws(() => parseArgs(['--max-age']), {'message': 'Invalid maxAge "NaN"'});
     assert.throws(() => parseArgs(['--page-max-age', '-2']), {'message': 'Invalid pageMaxAge "-2"'});
 });

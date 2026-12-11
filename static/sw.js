@@ -1,8 +1,8 @@
-// The service worker - PicoShelf offline. The site's files (the app, PicoVox and its models, and the catalog) are cached
-// when it installs, and each request for them is answered from the network when it can (so a new version is used at
-// once), else from the cache - the page (with any search or hash) from the cached index. The listener's books are kept by
-// the app (lib/bookcache.js), so the books they've opened play offline. make app writes the version (a hash of the
-// files) and the files below; a new version replaces the old cache.
+// The service worker - PicoShelf offline. The site's files (the app, PicoVox and its models, and the catalog - not its
+// covers, which are cached as they're shown) are cached when it installs, and each request for them is answered from
+// the network when it can (so a new version is used at once), else from the cache - the page (with any search or hash)
+// from the cached index. The listener's books are kept by the app (lib/bookcache.js), so the books they've opened play
+// offline. make app writes the version (a hash of the files) and the files below; a new version replaces the old cache.
 
 const version = 'development';
 const files = [];

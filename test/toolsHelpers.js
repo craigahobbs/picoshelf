@@ -275,3 +275,81 @@ export function writeArchive(path, records) {
     renameSync(join(dir, 'rdf-files.tar.bz2'), path);
     rmSync(dir, {'recursive': true, 'force': true});
 }
+
+
+// A Wikidata query result row for a Wikisource page - its work, badge (validated, else proofread), Wikipedia article,
+// date, authors and genres ("|"-separated), and images (the edition's and the work's Commons files)
+export function wikidataRow(page, work, {validated = true, wikipedia = page, date = null, authors = '', genres = '', images = []} = {}) {
+    const uri = (value) => ({'type': 'uri', value});
+    const literal = (value) => ({'type': 'literal', value});
+    const filePath = (name) => uri(`http://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(name)}`);
+    return {
+        'page': uri(`https://en.wikisource.org/wiki/${encodeURIComponent(page.replaceAll(' ', '_')).replaceAll('%2F', '/')}`),
+        'badge': uri(`http://www.wikidata.org/entity/${validated ? 'Q20748093' : 'Q20748092'}`),
+        'work': uri(`http://www.wikidata.org/entity/${work}`),
+        'enwiki': uri(`https://en.wikipedia.org/wiki/${encodeURIComponent(wikipedia.replaceAll(' ', '_'))}`),
+        ...(date === null ? {} : {'date': literal(date)}),
+        'authors': literal(authors),
+        'genres': literal(genres),
+        ...(images[0] ? {'image1': filePath(images[0])} : {}),
+        ...(images[1] ? {'image2': filePath(images[1])} : {})
+    };
+}
+
+
+// A Wikisource page's parsed HTML - its header data (title and author - null for no header), then the content
+export function wikisourceHtml(content, title = null, author = '') {
+    const header = title === null ? '' : '<div class="ws-header ws-noexport"><div class="ws-noexport" id="ws-data">' +
+        `<span id="ws-title">${title}</span><span id="ws-author">${author}</span></div></div>`;
+    return `<div class="mw-parser-output">${header}${content}</div>`;
+}
+
+
+// Paragraphs of words - count words in all, in paragraphs of 100
+export function wordsHtml(count) {
+    const sentence = 'The quick brown fox jumps over the lazy dog, and the dog sleeps on in the warm sun all day.';
+    const paragraph = `<p>${Array(5).fill(sentence).join(' ')}</p>`;
+    return Array(Math.ceil(count / 100)).fill(paragraph).join('');
+}
+
+
+// A fake site with Wikimedia's APIs - Wikidata's query service (the result's rows), Wikisource's parse API (pages - each
+// page's HTML, by title, or a function returning a response), Wikipedia's query API (articles - each {views, extract}, by
+// title, either omitted; normalized - title to normalized title; redirects - title to redirected title), and the site's
+// other URLs (site - as withSite's)
+export function wikiSite({site = {}, rows = null, pages = {}, articles = {}, normalized = {}, redirects = {}} = {}) {
+    return (url, options) => {
+        const parsed = new URL(url);
+        if (parsed.host === 'query.wikidata.org' && rows !== null) {
+            return jsonResponse({'results': {'bindings': rows}});
+        }
+        if (parsed.host === 'en.wikisource.org') {
+            const title = parsed.searchParams.get('page');
+            const page = pages[title];
+            if (typeof page === 'function') {
+                return page();
+            }
+            return jsonResponse(page === undefined ? {'error': {'code': 'missingtitle'}} : {'parse': {title, 'text': page}});
+        }
+        if (parsed.host === 'en.wikipedia.org') {
+            const titles = parsed.searchParams.get('titles').split('|');
+            const normalizedList = titles.filter((title) => title in normalized).map((title) => ({'from': title, 'to': normalized[title]}));
+            const named = titles.map((title) => normalized[title] ?? title);
+            const redirectList = named.filter((title) => title in redirects).map((title) => ({'from': title, 'to': redirects[title]}));
+            const pageTitles = named.map((title) => redirects[title] ?? title);
+            return jsonResponse({'query': {
+                ...(normalizedList.length === 0 ? {} : {'normalized': normalizedList}),
+                ...(redirectList.length === 0 ? {} : {'redirects': redirectList}),
+                // (an article's views and extract omitted if undefined)
+                'pages': pageTitles.map((title) => (articles[title] === undefined ? {title, 'missing': true} : {
+                    title,
+                    ...(articles[title].views === undefined ? {} : {
+                        'pageviews': {'2026-12-01': articles[title].views, '2026-12-02': null}
+                    }),
+                    ...(articles[title].extract === undefined ? {} : {'extract': articles[title].extract})
+                }))
+            }});
+        }
+        return url in site ? site[url](options) : new Response('Not Found', {'status': 404});
+    };
+}
