@@ -5,8 +5,8 @@
 PicoShelf is an audiobook player for public-domain books (Standard Ebooks, Project Gutenberg, and Wikisource) and
 Wikipedia's articles. Each book is fetched
 from its source and read aloud by [PicoVox](https://github.com/craigahobbs/picovox)
-([npm](https://www.npmjs.com/package/picovox)) - realistic speech synthesis in pure JavaScript, under 1 MB - synthesized
-on your device, in a Web Worker. No server, no recorded speech, no runtime dependencies beyond PicoVox.
+([npm](https://www.npmjs.com/package/picovox)) - realistic speech synthesis in pure JavaScript, about a megabyte -
+synthesized on your device, in a Web Worker. No server, no recorded speech, no runtime dependencies beyond PicoVox.
 
 It is a static site, published with GitHub Pages: `make app` builds it into `build/app/` (`index.html`, the app, the
 catalog and its Standard Ebooks covers, and PicoVox), and `make gh-pages` publishes it.
