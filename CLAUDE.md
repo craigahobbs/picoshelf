@@ -14,7 +14,7 @@ Local Makefile overrides:
 - `GHPAGES_SRC` - `build/app/`
 - `NODE_IMAGE` - `node:current` (not slim - the catalog builder and its tests need tar's `bzip2`)
 - `USE_JSDOM` - jsdom is a development dependency (the app's tests, and `tools/catalog.js`)
-- `ESLINT_ARGS` - also `tools/`
+- `LINT_ARGS` - also `tools/`
 - `C8_ARGS` - also `tools/` (100% coverage of the catalog builder too)
 - `commit` also depends on `app`
 - `superclean` also removes `cache/` (the catalog builder's cached pages and Ollama decisions - hours to rebuild)

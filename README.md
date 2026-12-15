@@ -161,4 +161,4 @@ then open http://localhost:8000/ (`make run` builds the site and serves `build/a
 make commit
 ```
 
-runs the unit tests, eslint, jsdoc, and the coverage check (100%), and builds the site.
+runs the unit tests, simple-lint, jsdoc, and the coverage check (100%), and builds the site.

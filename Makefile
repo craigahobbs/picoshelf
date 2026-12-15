@@ -9,7 +9,6 @@ endef
 WGET_CMD = if command -v wget >/dev/null 2>&1; then wget -q -c $(1); else curl -f -Os $(1); fi
 $(eval $(call WGET, https://craigahobbs.github.io/javascript-build/Makefile.base))
 $(eval $(call WGET, https://craigahobbs.github.io/javascript-build/jsdoc.json))
-$(eval $(call WGET, https://craigahobbs.github.io/javascript-build/eslint.config.js))
 
 
 # The published site (make gh-pages) - the app (make app)
@@ -27,12 +26,12 @@ include Makefile.base
 
 
 # The catalog tools are linted and covered too, and the service worker is linted
-ESLINT_ARGS := $(ESLINT_ARGS) tools/ static/sw.js
+LINT_ARGS := $(LINT_ARGS) tools/ static/sw.js
 C8_ARGS := $(C8_ARGS) --src tools/
 
 
 clean:
-	rm -rf Makefile.base jsdoc.json eslint.config.js
+	rm -rf Makefile.base jsdoc.json
 
 
 # superclean - also the catalog's cached pages and casts (cache/)
