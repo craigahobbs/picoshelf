@@ -20,6 +20,6 @@
         "c8": "~12.0",
         "jsdoc": "~4.0",
         "jsdom": "~30.1",
-        "simple-esm-lint": "^0.9.0"
+        "simple-esm-lint": "~1.0"
     }
 }
