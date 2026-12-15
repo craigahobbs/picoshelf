@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {
     cacheDir, resetCache, tempDir, wikiSite, wikidataRow, wikisourceHtml, withSite, wordsHtml, writeCache
 } from './toolsHelpers.js';

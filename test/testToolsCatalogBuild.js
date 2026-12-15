@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {
     cacheDir, fakeOllama, gutenbergFile, ollamaServer, rdfRecord, resetCache, runTool, tempDir, wikiSite, wikidataRow, wikisourceHtml,
     withSite, wordsHtml, writeArchive, writeCache

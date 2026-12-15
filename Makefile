@@ -1,3 +1,7 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
+
 # Download javascript-build
 JAVASCRIPT_BUILD_DIR ?= ../javascript-build
 define WGET

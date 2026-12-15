@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {
     articleBook, articleVoice, prepareArticle, searchArticles, source, thumbnailUrl, todaysArticles
 } from '../lib/sources/wikipedia.js';

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {cacheDir, gutenbergFile, resetCache, withSite, writeCache} from './toolsHelpers.js';
 import {existsSync, readFileSync, utimesSync} from 'node:fs';
 import {gunzipSync, gzipSync} from 'node:zlib';

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {loadNeuralModel, picovoxVoice} from '../lib/worker.js';
 import {modelLoader, paragraphPause, sentenceFrames, sentencePause, spanFrames} from 'picovox/lib/synthesis.js';
 import {strict as assert} from 'node:assert';

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // A Gutenberg text's quality for reading aloud - measured on its prepared text (lib/gutenberg.js prepareText, as the
 // app reads it): too short or too long a book, scholarly apparatus (notes in brackets), stray markup, numbers inside
 // words (ledgers, Middle English, scanning errors), mangled encoding, and tables. The thresholds were set on the

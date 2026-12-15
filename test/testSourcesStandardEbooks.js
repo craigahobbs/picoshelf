@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import test, {mock} from 'node:test';
 import {JSDOM} from 'jsdom';
 import {strict as assert} from 'node:assert';

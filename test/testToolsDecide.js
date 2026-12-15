@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {cacheDir, fakeOllama, jsonResponse, root, tempDir, withOllama} from './toolsHelpers.js';
 import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import test, {beforeEach} from 'node:test';

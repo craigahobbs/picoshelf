@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {JSDOM} from 'jsdom';
 import {articleBook} from '../lib/sources/wikipedia.js';
 import {strict as assert} from 'node:assert';

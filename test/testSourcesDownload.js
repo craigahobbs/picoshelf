@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {fetchResponse, readBody} from '../lib/sources/download.js';
 import test, {mock} from 'node:test';
 import {strict as assert} from 'node:assert';

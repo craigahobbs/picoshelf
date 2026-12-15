@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // Project Gutenberg's catalog - its RDF records (rdf-files.tar.bz2, updated daily: every ebook's title, authors,
 // subjects, bookshelves, files, downloads, and summary), read as Gutendex-style results (Gutendex is built from the same
 // records): {id, title, authors: [{name}], subjects, bookshelves, languages, copyright, media_type, formats (by media

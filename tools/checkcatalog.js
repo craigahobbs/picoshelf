@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // Check the catalog against its sources, live, as the app reads them - each source's sample of books (--count, spread
 // over its ranks) read by the app's own source code (lib/sources/), each request made with the app's origin (--origin)
 // and its response needing the CORS headers that let the app's page read it, and each book's cover requested as the

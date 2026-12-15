@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // The catalog tools' test helpers (test/testTools*.js) - a temporary cache directory, a fake Ollama decision model (in
 // process and as a server for the command lines), a fake site and clock for the catalog builder, Gutenberg's RDF
 // records, archive, and text files, and running a tool's command line. Importing this module sets PICOSHELF_CACHE

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {rdfRecord, tempDir, writeArchive} from './toolsHelpers.js';
 import {Buffer} from 'node:buffer';
 import {EventEmitter} from 'node:events';

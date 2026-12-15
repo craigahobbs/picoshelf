@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // Cast each catalog book's narrator - a local Ollama decision model chooses the PicoVox voice that suits the book (its
 // author, narrator, genre, and tone): Pride and Prejudice a low, grounded woman's voice, Moby Dick a deep, grave man's.
 // The decision model answers a typed choice question about the book's catalog entry with each voice's probability, in

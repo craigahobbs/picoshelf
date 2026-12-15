@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // Decisions about the catalog's books by a local Ollama decision model - typed questions about a book's catalog entry
 // (its title, author, subjects, and description), each answered with its options' probabilities in one forward pass
 // (Ollama's /v1/systemone endpoint - called directly, as ollama-chat calls Ollama's API). The narrator casts

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import test, {mock} from 'node:test';
 import {strict as assert} from 'node:assert';
 import {prepareText} from '../lib/gutenberg.js';

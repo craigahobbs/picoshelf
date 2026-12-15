@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // Build the book catalog, data/catalog.json - every Standard Ebooks book; Project Gutenberg's books: the most popular
 // first, whatever their genres, then balanced by genre - each genre's share of the catalog by the square root of its
 // popularity (its candidates' downloads), at least genreFloor books, filled with its most-downloaded books; and

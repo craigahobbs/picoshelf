@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {decodeText, displayTitle, prepareText} from '../lib/gutenberg.js';
 import {strict as assert} from 'node:assert';
 import test from 'node:test';

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 // The catalog's genres - a local Ollama decision model chooses each book's genres from its catalog entry (its title,
 // author, subjects, and description - tools/decide.js): one choice question over the genres, the book's genres its
 // choice and up to two others at least genreShare as likely, and at least genreMinimum likely

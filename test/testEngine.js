@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
+
 import {Engine} from '../lib/engine.js';
 import {strict as assert} from 'node:assert';
 import {defaultSampleRate} from 'picovox/lib/synthesis.js';
