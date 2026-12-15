@@ -25,6 +25,10 @@ USE_JSDOM := 1
 include Makefile.base
 
 
+# The maintainer's own packages are exempt from the minimum release age
+RELEASE_AGE_EXCLUDE := picovox
+
+
 # The catalog tools are linted and covered too, and the service worker is linted
 LINT_ARGS := $(LINT_ARGS) tools/ static/sw.js
 C8_ARGS := $(C8_ARGS) --src tools/
