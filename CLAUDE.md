@@ -5,7 +5,8 @@ Notes for coding agents working in this repository.
 ## javascript-build
 
 This is a [javascript-build](https://github.com/craigahobbs/javascript-build#readme) package. Read the javascript-build
-skill before running tests, lint, coverage, or changing the Makefile:
+skill before running tests, lint, or coverage, changing the Makefile, adding or upgrading a dependency, optimizing or
+simplifying code, or preparing a release:
 [`../javascript-build/SKILL.md`](../javascript-build/SKILL.md) if that file exists, otherwise
 [https://raw.githubusercontent.com/craigahobbs/javascript-build/main/SKILL.md](https://raw.githubusercontent.com/craigahobbs/javascript-build/main/SKILL.md).
 
@@ -14,7 +15,7 @@ Local Makefile overrides:
 - `GHPAGES_SRC` - `build/app/`
 - `NODE_IMAGE` - `node:current` (not slim - the catalog builder and its tests need tar's `bzip2`)
 - `USE_JSDOM` - jsdom is a development dependency (the app's tests, and `tools/catalog.js`)
-- `LINT_ARGS` - also `tools/`
+- `LINT_ARGS` - also `tools/` and `static/sw.js`
 - `C8_ARGS` - also `tools/` (100% coverage of the catalog builder too)
 - `commit` also depends on `app`
 - `superclean` also removes `cache/` (the catalog builder's cached pages and Ollama decisions - hours to rebuild)
@@ -35,6 +36,13 @@ Package-specific targets:
 - `make check-catalog` - check the catalog against its sources, live (`tools/checkcatalog.js` - a sample of each
   source's books read by the app's source code with the app's origin, and their covers as cross-site images); the
   builder's tests fake every site, so run this after a build
+
+## Responsible Maintenance
+
+This project follows [Responsible Maintenance](https://craigahobbs.github.io/responsible-maintenance/): 100% unit test
+coverage, minimal total dependencies, pedantic static analysis, and no unused code. The javascript-build skill says how
+each is carried out here. After a meaningful code change, run its profile-guided optimization loop and then its
+simplification loop.
 
 ## Code
 

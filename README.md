@@ -1,5 +1,7 @@
 # PicoShelf
 
+[![Responsible Maintenance](https://craigahobbs.github.io/responsible-maintenance/badge.svg)](https://craigahobbs.github.io/responsible-maintenance/)
+
 **Classic books, read aloud. Right in your browser.**
 
 PicoShelf is an audiobook player for public-domain books (Standard Ebooks, Project Gutenberg, and Wikisource) and
@@ -157,8 +159,10 @@ then open http://localhost:8000/ (`make run` builds the site and serves `build/a
 
 ## Development
 
+PicoShelf is developed using [javascript-build](https://github.com/craigahobbs/javascript-build#readme).
+
 ```sh
 make commit
 ```
 
-runs the unit tests, simple-lint, jsdoc, and the coverage check (100%), and builds the site.
+runs the unit tests, lint, the documentation build, and the 100% code coverage check, and builds the site.
