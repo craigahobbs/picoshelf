@@ -114,7 +114,6 @@ export async function checkBook(book, options) {
             problems.push(corsProblems[0] ?? error.message);
         } finally {
             // (the global fetch restored - nothing else replaces it meanwhile)
-            // eslint-disable-next-line require-atomic-updates
             globalThis.fetch = appFetch;
         }
     }
