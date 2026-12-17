@@ -27,7 +27,7 @@ Package-specific targets:
   the service worker (`static/sw.js` - a classic script, linted, tested by `test/testServiceWorker.js` - with its
   version and file list written in - not the covers)
 - `make run` - `make app`, then serve `build/app/` at http://localhost:8000/
-- `make icons` - render `static/icon.svg` into the PNG icons (`static/*.png`) with javascript-build's icons target (`ICONS_RENDERS`) - after changing the icon
+- `make icons` - render `static/icon.svg` into the PNG icons (`static/*.png`) with javascript-build's icons target (`USE_ICONS`) - after changing the icon
 - `make catalog` - rebuild `data/catalog.json` and `data/covers/` (`tools/catalog.js`; needs a local Ollama - a first
   build decides every candidate's genre and every book's narrator, hours on the GPU; under `caffeinate` on macOS). A
   rebuild is sticky: it keeps the existing catalog's Gutenberg and Wikisource books and their decisions (so without

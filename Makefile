@@ -19,10 +19,8 @@ $(eval $(call WGET, https://craigahobbs.github.io/javascript-build/jsdoc.json))
 GHPAGES_SRC := build/app/
 
 
-# The icon's PNGs (make icons) - the favicon's fallback, and the home screen's and the manifest's (full squares - the
-# system rounds them; the maskable one's icon at 80%, in Android's safe zone)
-ICONS_RENDERS := favicon-32:32:32:transparent apple-touch-icon:180:180:e49a62 icon-192:192:192:e49a62 \
-	icon-512:512:512:e49a62 icon-maskable-512:512:410:e49a62
+# The icon's PNGs (make icons)
+USE_ICONS := 1
 
 
 # The container's Node (USE_DOCKER/USE_PODMAN) - the full image, as the catalog builder reads Gutenberg's archive with
