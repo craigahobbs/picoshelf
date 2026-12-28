@@ -465,16 +465,17 @@ test('chooseWikisource', async () => {
         'Wikisource: 2 new books, 3 kept, 1 now the catalog\'s books (49 missing)'
     ]);
 
-    // Cache-only - a work not read; then every work passed
+    // Cache-only - a work not read, and works missing (the most frequent reason is first); then every work passed
     const cacheOnly = {...options, 'cacheOnly': true};
     const {output: cachedOutput} = await withSite({}, async () => {
-        books = await chooseWikisource([candidate('The Voyage (1920)'), candidate('Unread')], [], [], calibration, cacheOnly);
+        const unread = ['The Voyage (1920)', 'Unread', 'Missing 0', 'Missing 1'].map((title) => candidate(title));
+        books = await chooseWikisource(unread, [], [], calibration, cacheOnly);
         books = await chooseWikisource([candidate('The Voyage (1920)')], [], [], calibration, cacheOnly);
     });
     assert.deepEqual(books.map((book) => book.id), ['The Voyage (1920)']);
     assert.deepEqual(cachedOutput, [
-        'Wikisource: 2 new candidates (0 kept or in the catalog)',
-        'Wikisource: 1 new books, 0 kept (1 not downloaded)',
+        'Wikisource: 4 new candidates (0 kept or in the catalog)',
+        'Wikisource: 1 new books, 0 kept (2 missing, 1 not downloaded)',
         'Wikisource: 1 new candidates (0 kept or in the catalog)',
         'Wikisource: 1 new books, 0 kept'
     ]);

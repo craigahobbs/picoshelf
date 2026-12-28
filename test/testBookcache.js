@@ -1,6 +1,7 @@
 // Licensed under the MIT License
 // https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
 
+import {deleteCachedBook, getCachedBook, putCachedBook} from '../lib/bookcache.js';
 import {strict as assert} from 'node:assert';
 import test from 'node:test';
 
@@ -8,8 +9,8 @@ import test from 'node:test';
 // A fake indexedDB - the API surface bookcache.js uses. open's outcome is openMode (changeable): 'success' (an upgrade
 // on the first open, then success), 'error', 'blocked', or 'throw' (open throws, as with IndexedDB disabled). The
 // database's failTransaction makes transaction throw; failRequest makes each store request fail; and the browser
-// closing the connection calls its onclose.
-function fakeIndexedDB(openMode = 'success') {
+// closing the connection calls its onclose - as the end of the test does, so the next test opens its own database.
+function fakeIndexedDB(context, openMode = 'success') {
     const fake = {
         openMode,
         'opens': [],
@@ -83,15 +84,8 @@ function fakeIndexedDB(openMode = 'success') {
         }
     };
     globalThis.indexedDB = fake;
+    context.after(() => fake.database.onclose?.());
     return fake;
-}
-
-
-// A fresh bookcache.js module (its database is opened once per module)
-let moduleCount = 0;
-function importBookcache() {
-    moduleCount += 1;
-    return import(`../lib/bookcache.js?instance=${moduleCount}`);
 }
 
 
@@ -99,9 +93,8 @@ const book = {'key': 'gutenberg-2701', 'text': 'Call me Ishmael.', 'chapters': [
     'title': 'Moby-Dick', 'author': 'Herman Melville'};
 
 
-test('bookcache, put, get, and delete', async () => {
-    const fake = fakeIndexedDB();
-    const {deleteCachedBook, getCachedBook, putCachedBook} = await importBookcache();
+test('bookcache, put, get, and delete', async (context) => {
+    const fake = fakeIndexedDB(context);
 
     // Not cached
     assert.equal(await getCachedBook(book.key), null);
@@ -130,19 +123,17 @@ test('bookcache, put, get, and delete', async () => {
 });
 
 
-test('bookcache, existing database', async () => {
-    const fake = fakeIndexedDB();
+test('bookcache, existing database', async (context) => {
+    const fake = fakeIndexedDB(context);
     fake.database.upgraded = true;
     fake.database.createObjectStore('books', {'keyPath': 'key'});
     fake.stores.books.records.set(book.key, book);
-    const {getCachedBook} = await importBookcache();
     assert.deepEqual(await getCachedBook(book.key), book);
 });
 
 
-test('bookcache, request error', async () => {
-    const fake = fakeIndexedDB();
-    const {deleteCachedBook, getCachedBook, putCachedBook} = await importBookcache();
+test('bookcache, request error', async (context) => {
+    const fake = fakeIndexedDB(context);
     assert.equal(await putCachedBook(book), book.key);
     fake.database.failRequest = true;
     assert.equal(await getCachedBook(book.key), null);
@@ -156,9 +147,8 @@ test('bookcache, request error', async () => {
 });
 
 
-test('bookcache, transaction error', async () => {
-    const fake = fakeIndexedDB();
-    const {getCachedBook, putCachedBook} = await importBookcache();
+test('bookcache, transaction error', async (context) => {
+    const fake = fakeIndexedDB(context);
     assert.equal(await putCachedBook(book), book.key);
     fake.database.failTransaction = true;
     assert.equal(await getCachedBook(book.key), null);
@@ -172,9 +162,8 @@ test('bookcache, transaction error', async () => {
 });
 
 
-test('bookcache, connection closed', async () => {
-    const fake = fakeIndexedDB();
-    const {getCachedBook, putCachedBook} = await importBookcache();
+test('bookcache, connection closed', async (context) => {
+    const fake = fakeIndexedDB(context);
     assert.equal(await putCachedBook(book), book.key);
 
     // The browser closed the connection (Safari lost its IndexedDB server) - the next call opens the database again
@@ -190,9 +179,8 @@ test('bookcache, connection closed', async () => {
 });
 
 
-test('bookcache, open error', async () => {
-    const fake = fakeIndexedDB('error');
-    const {getCachedBook, putCachedBook} = await importBookcache();
+test('bookcache, open error', async (context) => {
+    const fake = fakeIndexedDB(context, 'error');
     assert.equal(await putCachedBook(book), null);
     assert.equal(await getCachedBook(book.key), null);
 
@@ -205,9 +193,8 @@ test('bookcache, open error', async () => {
 });
 
 
-test('bookcache, open blocked', async () => {
-    const fake = fakeIndexedDB('blocked');
-    const {getCachedBook} = await importBookcache();
+test('bookcache, open blocked', async (context) => {
+    const fake = fakeIndexedDB(context, 'blocked');
     assert.equal(await getCachedBook(book.key), null);
     assert.equal(fake.opens.length, 1);
     assert.equal(fake.stores.books, undefined);
@@ -216,9 +203,8 @@ test('bookcache, open blocked', async () => {
 });
 
 
-test('bookcache, IndexedDB unavailable', async () => {
-    const fake = fakeIndexedDB('throw');
-    const {deleteCachedBook, getCachedBook, putCachedBook} = await importBookcache();
+test('bookcache, IndexedDB unavailable', async (context) => {
+    const fake = fakeIndexedDB(context, 'throw');
     assert.equal(await putCachedBook(book), null);
     assert.equal(await getCachedBook(book.key), null);
     assert.equal(await deleteCachedBook(book.key), null);

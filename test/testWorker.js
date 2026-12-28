@@ -1,10 +1,9 @@
 // Licensed under the MIT License
 // https://github.com/craigahobbs/picoshelf/blob/main/LICENSE
 
-import {loadNeuralModel, picovoxVoice} from '../lib/worker.js';
+import {messages, startWorker, traces, untraced, waitFor} from './workerHelpers.js';
 import {modelLoader, paragraphPause, sentenceFrames, sentencePause, spanFrames} from 'picovox/lib/synthesis.js';
 import {strict as assert} from 'node:assert';
-import {loadG2p} from 'picovox/lib/g2p.js';
 import test from 'node:test';
 
 
@@ -14,87 +13,6 @@ const importVoice = () => import('picovox/lib/models/voiceModel.js');
 const model = await modelLoader(importG2p, importVoice)();
 const {g2pModel} = await importG2p();
 const {manifest, encoding, weights} = await importVoice();
-
-
-// The worker globals - WorkerGlobalScope, self (its posted messages and transfer lists), Worker (the render worker -
-// its posted messages, and an optional hook on each), and MessageChannel (the worker's yield - delivered on the next
-// turn of the event loop). Worker and MessageChannel are used only on the worker module's import.
-class FakeWorkerGlobalScope {
-    constructor() {
-        this.posted = [];
-    }
-
-    postMessage(message, transfer) {
-        this.posted.push({message, transfer});
-    }
-}
-
-const renderWorkers = [];
-class FakeWorker {
-    constructor(url, options) {
-        this.url = url;
-        this.options = options;
-        this.posted = [];
-        this.onPost = null;
-        renderWorkers.push(this);
-    }
-
-    postMessage(message, transfer) {
-        this.posted.push({message, transfer});
-        if (this.onPost !== null) {
-            this.onPost(message);
-        }
-    }
-}
-
-class FakeMessageChannel {
-    constructor() {
-        this.port1 = {'onmessage': null};
-        this.port2 = {'postMessage': (data) => setTimeout(() => this.port1.onmessage({data}), 0)};
-    }
-}
-
-
-// Start a worker - a fresh worker.js module instance with the worker globals; returns {self, renderWorker, send}
-const {MessageChannel} = globalThis;
-function restoreGlobals() {
-    globalThis.MessageChannel = MessageChannel;
-    delete globalThis.Worker;
-}
-let workerCount = 0;
-async function startWorker() {
-    const workerSelf = new FakeWorkerGlobalScope();
-    globalThis.WorkerGlobalScope = FakeWorkerGlobalScope;
-    globalThis.self = workerSelf;
-    globalThis.Worker = FakeWorker;
-    globalThis.MessageChannel = FakeMessageChannel;
-    try {
-        workerCount += 1;
-        await import(`../lib/worker.js?worker=${workerCount}`);
-    } finally {
-        restoreGlobals();
-    }
-    const {onmessage} = workerSelf;
-    return {'self': workerSelf, 'renderWorker': renderWorkers.at(-1), 'send': (data) => onmessage({data})};
-}
-
-
-// Wait for a condition (failing after a while, so a failed test doesn't hang)
-async function waitFor(condition) {
-    const start = Date.now();
-    while (!condition()) {
-        assert.ok(Date.now() - start < 10000, 'waitFor timed out');
-        await new Promise((resolve) => {
-            setTimeout(resolve, 1);
-        });
-    }
-}
-
-
-// A posted list's messages, and its trace events
-const messages = (posted) => posted.map(({message}) => message);
-const traces = (posted) => messages(posted).filter((message) => message.type === 'trace').map((message) => message.event);
-const untraced = (posted) => messages(posted).filter((message) => message.type !== 'trace');
 
 
 // A render worker's frames messages' frames (of a unit's begin) - [rows], each row a Float64Array
@@ -115,13 +33,6 @@ function sentFrames(posted, id, unit) {
 }
 
 
-// A worker.js module outside a worker - no message loop
-globalThis.WorkerGlobalScope = FakeWorkerGlobalScope;
-globalThis.self = {};
-await import('../lib/worker.js?not-worker');
-const notWorkerOnmessage = globalThis.self.onmessage;
-
-
 // The worker - started, given the models (and a slowdown), and its voice model prepared - for the tests below
 const worker = await startWorker();
 const startedPosted = [...worker.self.posted];
@@ -133,39 +44,6 @@ worker.self.posted.length = 0;
 worker.send({'type': 'prepare'});
 await waitFor(() => worker.self.posted.length === 2);
 const preparePosted = [...worker.self.posted];
-
-
-test('picovoxVoice', () => {
-    assert.equal(picovoxVoice('neural-male'), 'male');
-    assert.equal(picovoxVoice('neural-female'), 'female');
-    assert.equal(picovoxVoice('sarah'), 'sarah');
-});
-
-
-test('loadNeuralModel', async () => {
-    // A failed import or unpack is tried again on the next load
-    const events = [];
-    const trace = (event) => events.push(event);
-    await assert.rejects(loadNeuralModel(() => Promise.reject(new Error('dropped')), trace), /dropped/);
-    assert.deepEqual(events, []);
-    const badModule = {'manifest': null, 'encoding': 'other', 'weights': ''};
-    await assert.rejects(loadNeuralModel(() => Promise.resolve(badModule), trace), /unknown package encoding other/);
-    assert.deepEqual(events, ['voice model imported']);
-
-    // The default import
-    const loading = loadNeuralModel();
-    const neuralModel = await loading;
-    assert.deepEqual(neuralModel.manifest, model.manifest);
-
-    // Loaded once
-    assert.equal(loadNeuralModel(() => Promise.reject(new Error('not imported')), trace), loading);
-    assert.deepEqual(events, ['voice model imported']);
-});
-
-
-test('worker, not a worker', () => {
-    assert.equal(notWorkerOnmessage, undefined);
-});
 
 
 test('worker, startup', () => {
@@ -426,34 +304,4 @@ test('worker, unit error', async () => {
     // The next run's units are spoken
     const {posted: nextPosted} = await runUnits({'id': 51, 'units': [{'index': 0, 'text': 'One.'}], 'voice': 'neural-male', 'rate': 1});
     assert.deepEqual(untraced(nextPosted), [{'type': 'unitStart', 'id': 51, 'unit': 0}]);
-});
-
-
-test('worker, model errors', async () => {
-    const failing = await startWorker();
-    const {posted} = failing.self;
-    posted.length = 0;
-
-    // The G2P network fails to load - the worker posts PicoVox's error, with its stack
-    const badG2pModel = {'design': 'other'};
-    const g2pError = await loadG2p(badG2pModel).catch((error) => error);
-    failing.send({'type': 'models', 'g2pModel': badG2pModel, 'voiceModel': {'manifest': null, 'encoding': 'other', 'weights': ''}});
-    await waitFor(() => untraced(posted).length === 1);
-    const [loadError] = untraced(posted);
-    assert.ok(loadError.message.startsWith(`${g2pError.message} (${g2pError.name}: `));
-
-    // A run fails
-    posted.length = 0;
-    failing.send({'type': 'units', 'id': 60, 'units': [{'index': 0, 'text': 'One.'}], 'voice': 'neural-male', 'rate': 1});
-    await waitFor(() => untraced(posted).length === 1);
-    const [runError] = untraced(posted);
-    assert.ok(runError.message.startsWith(g2pError.message));
-
-    // The voice model fails to load
-    posted.length = 0;
-    failing.send({'type': 'prepare'});
-    await waitFor(() => untraced(posted).length === 1);
-    const [prepareError] = untraced(posted);
-    assert.match(prepareError.message, /^unknown package encoding other \(Error: /);
-    assert.deepEqual(failing.renderWorker.posted, []);
 });

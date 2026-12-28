@@ -788,7 +788,7 @@ test('buildCatalog', async () => {
         await buildCatalog({...options, 'gutenberg': 0});
     });
     assert.deepEqual(JSON.parse(readFileSync(output, 'utf-8')).books.map((book) => book.id), [prideId]);
-    assert.deepEqual(noGutenbergCalls.map(([url]) => url), []);
+    assert.deepEqual(noGutenbergCalls, []);
     assert.deepEqual(noGutenbergLines.filter((line) => line.startsWith('Catalog')), [
         'Catalog: 0 books added', 'Catalog: 2 books dropped - 2 Project Gutenberg'
     ]);

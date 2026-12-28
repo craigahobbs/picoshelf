@@ -96,7 +96,7 @@ test('renderworker, unit without a pause', () => {
     send({'type': 'begin', 'id': 1, 'unit': 0, 'eq': null, 'seed': 1, 'pause': 0, 'rate': 1});
     assert.equal(posted.length, 0);
     send({'type': 'end', 'id': 1, 'unit': 0});
-    assert.ok(posted.slice(0, -1).every(({message}) => message.type === 'unitBlock'));
+    assert.equal(posted.length, 1);
     assert.deepEqual(posted.at(-1).message, {'type': 'unitDone', 'id': 1, 'unit': 0, 'renderMs': posted.at(-1).message.renderMs});
 });
 

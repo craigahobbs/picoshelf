@@ -187,7 +187,7 @@ test('gutenberg source, load real response', async () => {
 test('gutenberg source, load no URL', async () => {
     const message = 'This book isn\'t available from GITenberg, the Project Gutenberg mirror this app reads.';
     const urls = await withFetch(
-        () => assert.fail('unexpected fetch'),
+        null,
         async () => {
             await assert.rejects(source.load(null), {message});
             await assert.rejects(source.load({'id': 1}), {message});

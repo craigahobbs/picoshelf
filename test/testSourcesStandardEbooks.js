@@ -120,11 +120,12 @@ test('standard ebooks source, load cross-origin', async () => {
 
 
 test('standard ebooks source, load no URL', async () => {
-    await withFetch(() => assert.fail('unexpected fetch'), async () => {
+    const urls = await withFetch(null, async () => {
         await assert.rejects(source.load(undefined, ignoreProgress), {'message': errorUnavailable});
         await assert.rejects(source.load({'id': 'x'}, ignoreProgress), {'message': errorUnavailable});
         await assert.rejects(source.load({'id': 'x', 'text': {'url': ''}}, ignoreProgress), {'message': errorUnavailable});
     });
+    assert.deepEqual(urls, []);
 });
 
 
