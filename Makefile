@@ -33,9 +33,9 @@ USE_JSDOM := 1
 include Makefile.base
 
 
-# The catalog tools are linted and covered too, and the service worker is linted
+# The catalog tools and the service worker are linted and covered, too
 LINT_ARGS := $(LINT_ARGS) tools/ static/sw.js
-COVER_ARGS := $(COVER_ARGS) --test-coverage-include='tools/**'
+COVER_ARGS := $(COVER_ARGS) --test-coverage-include='tools/**' --test-coverage-include='static/**'
 
 
 clean:

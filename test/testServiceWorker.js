@@ -12,25 +12,30 @@ const workerSource = readFileSync(new URL('../static/sw.js', import.meta.url), '
 const origin = 'https://example.github.io';
 
 
+// The service worker is a classic script that adds its event handlers when it's loaded - its globals (self, caches, and
+// fetch) are each test's (runWorker)
+const handlers = {};
+globalThis.self = {'addEventListener': (type, handler) => {
+    handlers[type] = handler;
+}};
+await import('../static/sw.js');
+delete globalThis.self;
+
+
 // A fake response - its status, and whether it's the clone
 function fakeResponse(status, body) {
     return {status, 'ok': status >= 200 && status < 300, body, 'clone': () => ({status, body, 'cloned': true})};
 }
 
 
-// Run the service worker with fake caches (name -> Map of URL -> response) and a fake fetch (request -> response, or a
-// thrown error) - its event handlers, and what it did
-function runWorker({cacheNames = [], cached = {}, fetchResponse = () => fakeResponse(200, 'network')} = {}) {
-    const handlers = {};
+// Run the service worker, for a test, with fake caches (name -> Map of URL -> response) and a fake fetch (request ->
+// response, or a thrown error) - what it did
+function runWorker(context, {cacheNames = [], cached = {}, fetchResponse = () => fakeResponse(200, 'network')} = {}) {
     const calls = [];
     const caches = new Map(cacheNames.map((name) => [name, new Map()]));
-    const context = {
-        URL,
+    const fakes = {
         'self': {
             'location': {origin},
-            'addEventListener': (type, handler) => {
-                handlers[type] = handler;
-            },
             'skipWaiting': () => {
                 calls.push(['skipWaiting']);
                 return Promise.resolve();
@@ -48,8 +53,7 @@ function runWorker({cacheNames = [], cached = {}, fetchResponse = () => fakeResp
                 const cache = caches.get(name);
                 return Promise.resolve({
                     'addAll': (urls) => {
-                        // (a copy - the worker's arrays are its context's)
-                        calls.push(['addAll', name, [...urls]]);
+                        calls.push(['addAll', name, urls]);
                         return Promise.resolve();
                     },
                     'put': (request, response) => {
@@ -73,8 +77,19 @@ function runWorker({cacheNames = [], cached = {}, fetchResponse = () => fakeResp
             return Promise.resolve().then(() => fetchResponse(request));
         }
     };
-    vm.runInNewContext(workerSource, context);
-    return {handlers, calls, caches};
+    const originals = Object.fromEntries(Object.keys(fakes).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+    for (const [name, value] of Object.entries(fakes)) {
+        Object.defineProperty(globalThis, name, {value, 'configurable': true, 'writable': true});
+    }
+    context.after(() => {
+        for (const [name, original] of Object.entries(originals)) {
+            delete globalThis[name];
+            if (original) {
+                Object.defineProperty(globalThis, name, original);
+            }
+        }
+    });
+    return {calls, caches};
 }
 
 
@@ -96,8 +111,8 @@ async function dispatch(handler, data = {}) {
 }
 
 
-test('service worker, install', async () => {
-    const {handlers, calls} = runWorker();
+test('service worker, install', async (context) => {
+    const {calls} = runWorker(context);
     const {waits} = await dispatch(handlers.install);
     assert.equal(waits.length, 1);
     assert.deepEqual(calls, [['addAll', 'picoshelf-development', []], ['skipWaiting']]);
@@ -110,31 +125,32 @@ test('service worker, install with make app\'s files', async () => {
         replace('const files = [];', 'const files = ["./","lib/app.js"];');
     assert.notEqual(source, workerSource);
     const calls = [];
-    const handlers = {};
+    const appHandlers = {};
     vm.runInNewContext(source, {
         'self': {'addEventListener': (type, handler) => {
-            handlers[type] = handler;
+            appHandlers[type] = handler;
         }, 'skipWaiting': () => Promise.resolve()},
         'caches': {'open': (name) => Promise.resolve({'addAll': (urls) => {
+            // (a copy - the worker's arrays are its context's)
             calls.push([name, [...urls]]);
             return Promise.resolve();
         }})}
     });
-    await dispatch(handlers.install);
+    await dispatch(appHandlers.install);
     assert.deepEqual(calls, [['picoshelf-0123abcd', ['./', 'lib/app.js']]]);
 });
 
 
-test('service worker, activate', async () => {
-    const {handlers, calls, caches} = runWorker({'cacheNames': ['picoshelf-old', 'picoshelf-development', 'other']});
+test('service worker, activate', async (context) => {
+    const {calls, caches} = runWorker(context, {'cacheNames': ['picoshelf-old', 'picoshelf-development', 'other']});
     await dispatch(handlers.activate);
     assert.deepEqual(calls, [['delete', 'picoshelf-old'], ['claim']]);
     assert.deepEqual([...caches.keys()], ['picoshelf-development', 'other']);
 });
 
 
-test('service worker, fetch from the network', async () => {
-    const {handlers, calls, caches} = runWorker();
+test('service worker, fetch from the network', async (context) => {
+    const {calls, caches} = runWorker(context);
     const request = {'method': 'GET', 'url': `${origin}/picoshelf/lib/app.js`, 'mode': 'cors'};
     const {response} = await dispatch(handlers.fetch, {request});
     const result = await response;
@@ -147,8 +163,8 @@ test('service worker, fetch from the network', async () => {
 });
 
 
-test('service worker, fetch an error status', async () => {
-    const {handlers, caches} = runWorker({'fetchResponse': () => fakeResponse(404, 'missing')});
+test('service worker, fetch an error status', async (context) => {
+    const {caches} = runWorker(context, {'fetchResponse': () => fakeResponse(404, 'missing')});
     const request = {'method': 'GET', 'url': `${origin}/picoshelf/missing.js`, 'mode': 'cors'};
     const {response} = await dispatch(handlers.fetch, {request});
     assert.equal((await response).status, 404);
@@ -156,13 +172,13 @@ test('service worker, fetch an error status', async () => {
 });
 
 
-test('service worker, fetch offline', async () => {
+test('service worker, fetch offline', async (context) => {
     const offline = () => {
         throw new TypeError('Failed to fetch');
     };
     const pageUrl = `${origin}/picoshelf/?timing`;
     const fileUrl = `${origin}/picoshelf/lib/app.js`;
-    const {handlers, calls} = runWorker({'fetchResponse': offline, 'cached': {'./': 'the index', [fileUrl]: 'the file'}});
+    const {calls} = runWorker(context, {'fetchResponse': offline, 'cached': {'./': 'the index', [fileUrl]: 'the file'}});
 
     // A file - from the cache
     let {response} = await dispatch(handlers.fetch, {'request': {'method': 'GET', 'url': fileUrl, 'mode': 'cors'}});
@@ -181,8 +197,8 @@ test('service worker, fetch offline', async () => {
 });
 
 
-test('service worker, fetch not handled', async () => {
-    const {handlers, calls} = runWorker();
+test('service worker, fetch not handled', async (context) => {
+    const {calls} = runWorker(context);
 
     // Another site's request (a book, Wikipedia, a cover), and a request that isn't a GET
     for (const request of [{'method': 'GET', 'url': 'https://en.wikipedia.org/w/api.php'}, {'method': 'POST', 'url': `${origin}/log`}]) {
